@@ -1,23 +1,42 @@
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import type { GameService } from '../../game-service/contract.ts';
 import { gp } from '../../shared/gp.ts';
-import type { InspectView } from '../../shared/types.ts';
+import type { InspectView, SessionPhase } from '../../shared/types.ts';
 
 export function DevPanel({
   service,
   adventurerId,
   questId,
+  sessionPhase,
   onChanged,
 }: {
   service: GameService;
   adventurerId: string;
   questId: string;
+  sessionPhase: SessionPhase;
   onChanged: () => void;
 }): ReactNode {
   const [inspect, setInspect] = useState<InspectView | null>(null);
+  const [forceNote, setForceNote] = useState<string | null>(null);
   const [gpValue, setGpValue] = useState('5000');
   const [remaining, setRemaining] = useState('8');
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    void service
+      .inspect(adventurerId, questId)
+      .then((view) => {
+        setInspect(view);
+        if (view.armedDebug?.forceEncounter) {
+          setForceNote('Next Spin: Encounter forced');
+        } else if (forceNote === 'Next Spin: Encounter forced') {
+          setForceNote('Encounter force consumed.');
+        }
+      })
+      .catch(() => {
+        /* inspect requires Developer Mode */
+      });
+  }, [adventurerId, forceNote, questId, service, sessionPhase]);
 
   async function run(label: string, fn: () => Promise<unknown>): Promise<void> {
     try {
@@ -25,6 +44,9 @@ export function DevPanel({
       await fn();
       const view = await service.inspect(adventurerId, questId);
       setInspect(view);
+      if (view.armedDebug?.forceEncounter) {
+        setForceNote('Next Spin: Encounter forced');
+      }
       onChanged();
     } catch (err) {
       setError(`${label}: ${err instanceof Error ? err.message : String(err)}`);
@@ -35,6 +57,7 @@ export function DevPanel({
     <div className="plaque dev-panel">
       <h2>Developer Mode</h2>
       <p className="muted">Commands go through GameService into the real engine. Not a second ruleset.</p>
+      {forceNote ? <p>{forceNote}</p> : null}
       <div className="row">
         <button className="btn" type="button" onClick={() => void run('inspect', async () => service.inspect(adventurerId, questId))}>
           Inspect
@@ -112,6 +135,7 @@ export function DevPanel({
           {JSON.stringify(
             {
               phase: inspect.session.phase,
+              armedDebug: inspect.armedDebug,
               spinAward: inspect.lastOutcome.spinAward,
               scatter: inspect.lastOutcome.scatter,
               modifiers: inspect.lastOutcome.modifiers,

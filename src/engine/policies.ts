@@ -88,6 +88,18 @@ export interface QuestDefinition {
   subEncounterPolicies: SubEncounterPolicy[];
 }
 
+/** Modifier ids this Quest may generate or display. Empty means none. */
+export function questModifierIds(definition: QuestDefinition): Set<string> {
+  const ids = new Set<string>();
+  for (const policy of definition.modifierPolicies) {
+    ids.add(policy.id);
+  }
+  for (const modifier of definition.config.modifiers ?? []) {
+    ids.add(modifier.id);
+  }
+  return ids;
+}
+
 export function toPublicConfig(config: QuestConfig): Omit<QuestConfig, 'reelSets' | 'defaultReelSet'> & {
   defaultReelSet?: undefined;
   reelSets?: undefined;

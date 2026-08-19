@@ -25,13 +25,27 @@ describe('playthroughs through GameService', () => {
     await service.acknowledge({ adventurerId: adventurer.id, questId: 'orc-attack', commitId: spin.commitId });
     const choosing = await service.enterQuest(adventurer.id, 'orc-attack');
     expect(choosing.phase).toBe('awaitingEncounterChoice');
+    await expect(service.beginEncounterPlay(adventurer.id, 'orc-attack')).rejects.toThrow(
+      /Encounter play cannot begin yet/,
+    );
     const ready = await service.chooseEncounterOption({
       adventurerId: adventurer.id,
       questId: 'orc-attack',
       choiceId: '15',
     });
-    expect(ready.phase).toBe('encounterReady');
+    expect(ready.phase).toBe('awaitingEncounterStart');
     expect(ready.encounter?.remaining).toBe(15);
+    await expect(
+      service.commitSpin({
+        requestId: newId('req'),
+        adventurerId: adventurer.id,
+        questId: 'orc-attack',
+        intent: 'freeSpin',
+        wager: { paylineBlock: 5, gpPerLine: gp(1) },
+      }),
+    ).rejects.toThrow(/Cannot free-spin/);
+    const started = await service.beginEncounterPlay(adventurer.id, 'orc-attack');
+    expect(started.phase).toBe('encounterReady');
     const free = await service.commitSpin({
       requestId: newId('req'),
       adventurerId: adventurer.id,
@@ -64,7 +78,18 @@ describe('playthroughs through GameService', () => {
       wager: { paylineBlock: 10, gpPerLine: gp(1) },
     });
     await service.acknowledge({ adventurerId: adventurer.id, questId: 'goose-wish', commitId: trigger.commitId });
-    const ready = await service.enterQuest(adventurer.id, 'goose-wish');
+    const intro = await service.enterQuest(adventurer.id, 'goose-wish');
+    expect(intro.phase).toBe('awaitingEncounterStart');
+    await expect(
+      service.commitSpin({
+        requestId: newId('req'),
+        adventurerId: adventurer.id,
+        questId: 'goose-wish',
+        intent: 'freeSpin',
+        wager: { paylineBlock: 10, gpPerLine: gp(1) },
+      }),
+    ).rejects.toThrow(/Cannot free-spin/);
+    const ready = await service.beginEncounterPlay(adventurer.id, 'goose-wish');
     expect(ready.phase).toBe('encounterReady');
     await service.applyDeveloperCommand(adventurer.id, 'goose-wish', { type: 'forceGoldenEggGoose' });
     const free = await service.commitSpin({

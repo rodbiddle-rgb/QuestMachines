@@ -21,6 +21,7 @@ export type SessionPhase =
   | 'ready'
   | 'presenting'
   | 'awaitingEncounterChoice'
+  | 'awaitingEncounterStart'
   | 'encounterReady';
 
 export type LedgerKind =
@@ -126,7 +127,10 @@ export interface QuestConfig {
   modifiers?: ModifierConfig[];
   /** Provisional tuning: Encounter Quest bounty multipliers keyed by target. */
   encounterBountyMultipliers?: Record<string, number>;
-  /** Human-readable note that math knobs are provisional. */
+  /** Player-facing Encounter/Quest rules. Not mathematics notes. */
+  playerRules: string[];
+  encounterIntro?: { title: string; body: string };
+  /** Internal note that math knobs are provisional. Never player-facing. */
   mathNotes: string;
 }
 
@@ -145,7 +149,8 @@ export interface PublicQuestConfig {
   scatter: ScatterConfig;
   modifiers?: ModifierConfig[];
   encounterBountyMultipliers?: Record<string, number>;
-  mathNotes: string;
+  playerRules: string[];
+  encounterIntro?: { title: string; body: string };
 }
 
 export interface QuestSummary {
@@ -313,11 +318,19 @@ export interface DeviceSettings {
   developerMode: boolean;
 }
 
+/** New-device defaults. Audio stays silent until the player enables it. */
+export const DEFAULT_DEVICE_SETTINGS: DeviceSettings = {
+  music: false,
+  sounds: false,
+  developerMode: false,
+};
+
 export interface InspectView {
   session: QuestSessionView;
   lastOutcome: EngineOutcome | null;
   encounter: EncounterState | null;
   rngImplementation: string;
+  armedDebug: DebugOverrides | null;
 }
 
 export type DeveloperCommand =

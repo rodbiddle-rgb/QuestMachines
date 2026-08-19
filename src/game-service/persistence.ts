@@ -8,7 +8,7 @@ import type {
   QuestSessionView,
   WagerSettings,
 } from '../shared/types.ts';
-import { STARTING_GP } from '../shared/types.ts';
+import { DEFAULT_DEVICE_SETTINGS, STARTING_GP } from '../shared/types.ts';
 
 export interface LedgerRecord {
   id: string;
@@ -58,7 +58,7 @@ export class MemoryPersistence implements Persistence {
   private sessions = new Map<string, QuestSessionView>();
   private commits = new Map<string, CommittedPlay>();
   private ledger: LedgerRecord[] = [];
-  private device: DeviceSettings = { music: true, sounds: true, developerMode: false };
+  private device: DeviceSettings = { ...DEFAULT_DEVICE_SETTINGS };
   private debug = new Map<string, import('../shared/types.ts').DebugOverrides>();
 
   async listAdventurers(): Promise<AdventurerSummary[]> {

@@ -1,7 +1,7 @@
 export class AudioMixer {
   private ctx: AudioContext | null = null;
-  music = true;
-  sounds = true;
+  music = false;
+  sounds = false;
   private drone: OscillatorNode | null = null;
   private droneGain: GainNode | null = null;
 
@@ -46,7 +46,11 @@ export class AudioMixer {
   }
 
   stopMusic(): void {
-    this.drone?.stop();
+    try {
+      this.drone?.stop();
+    } catch {
+      // Already stopped.
+    }
     this.drone?.disconnect();
     this.droneGain?.disconnect();
     this.drone = null;
@@ -57,26 +61,30 @@ export class AudioMixer {
     if (!this.sounds) {
       return;
     }
-    const ctx = this.context();
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    const now = ctx.currentTime;
-    const map: Record<typeof kind, number> = {
-      spin: 180,
-      stop: 240,
-      win: 420,
-      trigger: 520,
-      caper: 360,
-      complete: 660,
-    };
-    osc.frequency.value = map[kind];
-    osc.type = kind === 'trigger' || kind === 'complete' ? 'square' : 'sine';
-    gain.gain.setValueAtTime(0.08, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
-    osc.connect(gain);
-    gain.connect(ctx.destination);
-    osc.start(now);
-    osc.stop(now + 0.2);
+    try {
+      const ctx = this.context();
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      const now = ctx.currentTime;
+      const map: Record<typeof kind, number> = {
+        spin: 180,
+        stop: 240,
+        win: 420,
+        trigger: 520,
+        caper: 360,
+        complete: 660,
+      };
+      osc.frequency.value = map[kind];
+      osc.type = kind === 'trigger' || kind === 'complete' ? 'square' : 'sine';
+      gain.gain.setValueAtTime(0.08, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.2);
+    } catch {
+      // Placeholder beeps must never abort presentation.
+    }
   }
 }
 

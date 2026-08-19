@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import type { PublicQuestConfig } from '../../shared/types.ts';
+import { playerFacingRuleLines } from './rules-copy.ts';
 
 export function RulesOverlay({
   config,
@@ -14,10 +15,11 @@ export function RulesOverlay({
       <div className="parchment panel">
         <h2>{config.metadata.name} — Rules</h2>
         <p>{config.metadata.shortFlavour}</p>
-        <p>
-          {config.layout.reelCount} reels × {config.layout.rowCount} rows. Directions:{' '}
-          {config.payDirections.join(', ')}. Payline blocks: {config.paylineBlocks.join(', ')}.
-        </p>
+        <ul className="rules-list">
+          {playerFacingRuleLines(config).map((rule) => (
+            <li key={rule}>{rule}</li>
+          ))}
+        </ul>
         <table>
           <thead>
             <tr>
@@ -40,11 +42,6 @@ export function RulesOverlay({
               ))}
           </tbody>
         </table>
-        <p>
-          Wild: {config.cards.find((card) => card.id === config.wild.cardId)?.name}. Encounter Card:{' '}
-          {config.cards.find((card) => card.id === config.scatter.cardId)?.name} (3+ anywhere).
-        </p>
-        <p><em>{config.mathNotes}</em></p>
         <button className="btn" type="button" onClick={onClose}>
           Close
         </button>

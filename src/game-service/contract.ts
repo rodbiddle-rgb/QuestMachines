@@ -59,6 +59,7 @@ export interface GameService {
 
   commitSpin(request: CommitSpinRequest): Promise<CommittedPlay>;
   chooseEncounterOption(request: ChoiceRequest): Promise<QuestSessionView>;
+  beginEncounterPlay(adventurerId: AdventurerId, questId: QuestId): Promise<QuestSessionView>;
   acknowledge(request: AcknowledgeRequest): Promise<QuestSessionView>;
 
   inspect(adventurerId: AdventurerId, questId: QuestId): Promise<InspectView>;

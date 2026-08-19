@@ -9,8 +9,8 @@ export function SettingsOverlay({
   service: GameService;
   onClose: () => void;
 }): ReactNode {
-  const [music, setMusic] = useState(true);
-  const [sounds, setSounds] = useState(true);
+  const [music, setMusic] = useState(false);
+  const [sounds, setSounds] = useState(false);
 
   useEffect(() => {
     void service.getDeviceSettings().then((settings) => {
@@ -23,6 +23,9 @@ export function SettingsOverlay({
     const current = await service.getDeviceSettings();
     await service.setDeviceSettings({ ...current, music: nextMusic, sounds: nextSounds });
     audio.configure(nextMusic, nextSounds);
+    if (nextMusic || nextSounds) {
+      await audio.resume();
+    }
     if (nextMusic) {
       audio.startMusic();
     } else {

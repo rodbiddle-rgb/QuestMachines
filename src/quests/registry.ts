@@ -38,7 +38,8 @@ export function toPublicQuestConfig(definition: QuestDefinition): PublicQuestCon
     ...(rest.encounterBountyMultipliers
       ? { encounterBountyMultipliers: rest.encounterBountyMultipliers }
       : {}),
-    mathNotes: rest.mathNotes,
+    playerRules: rest.playerRules,
+    ...(rest.encounterIntro ? { encounterIntro: rest.encounterIntro } : {}),
   };
 }
 

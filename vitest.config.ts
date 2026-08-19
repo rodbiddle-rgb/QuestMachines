@@ -4,11 +4,7 @@ import { fileURLToPath } from 'node:url';
 
 const root = path.dirname(fileURLToPath(import.meta.url));
 
-export default defineConfig({
-  test: {
-    environment: 'node',
-    include: ['tests/**/*.test.ts'],
-  },
+const shared = {
   resolve: {
     alias: {
       '@shared': path.resolve(root, 'src/shared'),
@@ -16,5 +12,31 @@ export default defineConfig({
       '@quests': path.resolve(root, 'src/quests'),
       '@service': path.resolve(root, 'src/game-service'),
     },
+  },
+};
+
+export default defineConfig({
+  ...shared,
+  test: {
+    projects: [
+      {
+        ...shared,
+        test: {
+          name: 'unit',
+          environment: 'node',
+          include: ['tests/**/*.test.ts'],
+        },
+      },
+      {
+        ...shared,
+        test: {
+          name: 'phaser',
+          environment: 'jsdom',
+          include: ['tests/**/*.phaser.test.tsx'],
+          setupFiles: [path.resolve(root, 'tests/phaser-jsdom-setup.js')],
+          testTimeout: 20000,
+        },
+      },
+    ],
   },
 });
