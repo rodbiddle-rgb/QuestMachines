@@ -1,5 +1,6 @@
 import { gp, type Gp } from '../shared/gp.ts';
 import type { EngineOutcome, PresentationCommand } from '../shared/types.ts';
+import { sortPaylinesHighestFirst } from '../shared/win-order.ts';
 
 /**
  * Pure playback script. Skipping commands (future Fast Resolve) must not
@@ -10,10 +11,8 @@ export function buildPresentationPlan(outcome: EngineOutcome, encounterWinTotal?
     { type: 'spinReels', window: outcome.window, modifiers: outcome.modifiers },
   ];
 
-  for (const result of outcome.paylineResults) {
-    if (result.award > 0) {
-      plan.push({ type: 'highlightPayline', result });
-    }
+  for (const result of sortPaylinesHighestFirst(outcome.paylineResults)) {
+    plan.push({ type: 'highlightPayline', result });
   }
   for (const award of outcome.extraAwards) {
     plan.push({ type: 'showExtraAward', award });
@@ -27,8 +26,14 @@ export function buildPresentationPlan(outcome: EngineOutcome, encounterWinTotal?
     });
   }
 
-  for (const step of outcome.caperSteps) {
-    plan.push({ type: 'caperStep', step });
+  const caperSteps = outcome.caperSteps;
+  if (caperSteps.length > 0) {
+    plan.push({ type: 'showCaperStart' });
+    for (const step of caperSteps) {
+      plan.push({ type: 'caperStep', step });
+    }
+    const caperTotal = caperSteps.reduce((total, step) => gp(total + step.stepAward), gp(0));
+    plan.push({ type: 'showCaperTotal', amount: caperTotal });
   }
 
   if (outcome.questCompletedThisSpin) {

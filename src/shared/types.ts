@@ -130,6 +130,11 @@ export interface QuestConfig {
   /** Player-facing Encounter/Quest rules. Not mathematics notes. */
   playerRules: string[];
   encounterIntro?: { title: string; body: string };
+  /**
+   * Presentation-only 5×3 window shown on a fresh Quest entry.
+   * Not a Spin, wager, payout, or audit event.
+   */
+  initialWindow: CardId[][];
   /** Internal note that math knobs are provisional. Never player-facing. */
   mathNotes: string;
 }
@@ -151,6 +156,7 @@ export interface PublicQuestConfig {
   encounterBountyMultipliers?: Record<string, number>;
   playerRules: string[];
   encounterIntro?: { title: string; body: string };
+  initialWindow: CardId[][];
 }
 
 export interface QuestSummary {
@@ -215,7 +221,9 @@ export type PresentationCommand =
   | { type: 'showSpinTotal'; amount: Gp }
   | { type: 'showEncounterTrigger'; freeSpins: number }
   | { type: 'showQuestComplete'; found: number; target: number }
+  | { type: 'showCaperStart' }
   | { type: 'caperStep'; step: CaperStep }
+  | { type: 'showCaperTotal'; amount: Gp }
   | { type: 'showEncounterTotal'; amount: Gp };
 
 export interface EncounterState {

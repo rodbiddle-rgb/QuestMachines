@@ -29,3 +29,7 @@ export function scaleGp(amount: Gp, factor: number): Gp {
 export function isGp(n: number): n is Gp {
   return Number.isInteger(n) && n >= 0;
 }
+
+export function formatGp(amount: number): string {
+  return `${amount.toLocaleString('en-AU')} GP`;
+}

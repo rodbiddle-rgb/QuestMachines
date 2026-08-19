@@ -57,6 +57,7 @@ export async function runCommittedPresentation(args: {
   presentCommand: (command: PresentationCommand, api: ReelApi) => Promise<void>;
   acknowledge: (commitId: string) => Promise<void>;
   hostTimeoutMs?: number;
+  signal?: AbortSignal;
 }): Promise<void> {
   await presentCommittedSpin({
     commitId: args.play.commitId,

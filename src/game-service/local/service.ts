@@ -95,12 +95,15 @@ export class LocalGameService implements GameService {
 
   async getDeviceSettings(): Promise<DeviceSettings> {
     const stored = await this.persistence.getDeviceSettings();
-    return { ...stored, developerMode: stored.developerMode || this.developerMode };
+    return { music: stored.music, sounds: stored.sounds, developerMode: this.developerMode };
   }
 
   async setDeviceSettings(settings: DeviceSettings): Promise<void> {
-    this.developerMode = settings.developerMode;
-    await this.persistence.putDeviceSettings(settings);
+    await this.persistence.putDeviceSettings({
+      music: settings.music,
+      sounds: settings.sounds,
+      developerMode: false,
+    });
   }
 
   async getTreasury(adventurerId: AdventurerId): Promise<TreasuryView> {

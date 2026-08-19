@@ -177,7 +177,27 @@ describe('ORC ATTACK Quest page with real Phaser', () => {
     renderQuest(service);
     await waitUntil('ORC ATTACK heading', () => (host?.textContent ?? '').includes('Orc Attack'));
     expect(host?.textContent).toContain('Spin');
+    expect(host?.textContent).not.toContain('Developer Mode');
+    expect(host?.textContent).not.toContain('Free Spin');
     expect(host?.querySelector('.canvas-host')).not.toBeNull();
+    expect(host?.textContent).toContain('Current Spin Result');
+  });
+
+  it('shows Developer Mode only when the URL contains ?dev=1', async () => {
+    const { service } = await setupQuest();
+    host = document.createElement('div');
+    document.body.appendChild(host);
+    root = createRoot(host);
+    act(() => {
+      root?.render(
+        <MemoryRouter initialEntries={['/quest/orc-attack?dev=1']}>
+          <Routes>
+            <Route path="/quest/:questId" element={<QuestPage service={service} />} />
+          </Routes>
+        </MemoryRouter>,
+      );
+    });
+    await waitUntil('Developer Mode panel', () => (host?.textContent ?? '').includes('Developer Mode'));
   });
 
   it('commits a Spin, lands the 5×3 window, acknowledges once, and returns to Ready', async () => {

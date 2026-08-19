@@ -20,8 +20,7 @@ export function SettingsOverlay({
   }, [service]);
 
   async function save(nextMusic: boolean, nextSounds: boolean): Promise<void> {
-    const current = await service.getDeviceSettings();
-    await service.setDeviceSettings({ ...current, music: nextMusic, sounds: nextSounds });
+    await service.setDeviceSettings({ music: nextMusic, sounds: nextSounds, developerMode: false });
     audio.configure(nextMusic, nextSounds);
     if (nextMusic || nextSounds) {
       await audio.resume();
