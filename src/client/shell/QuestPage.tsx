@@ -63,13 +63,21 @@ export function QuestPage({ service }: { service: GameService }): ReactNode {
       }
       inFlightCommitRef.current = play.commitId;
       setBusy(true);
+      setBanner('');
       setDisplayedGp(play.balanceBefore);
       try {
         await runCommittedPresentation({
           play,
           getApi: () => apiRef.current,
           presentCommand: async (command, api) => {
-            await presentCommand(command, api, setBanner, play.outcome.window, play.outcome.modifiers);
+            await presentCommand(
+              command,
+              api,
+              setBanner,
+              play.outcome.window,
+              play.outcome.modifiers,
+              config?.cards ?? [],
+            );
           },
           acknowledge: async (commitId) => {
             const next = await service.acknowledge({
@@ -79,9 +87,6 @@ export function QuestPage({ service }: { service: GameService }): ReactNode {
             });
             setSession(next);
             setDisplayedGp(next.gpBalance);
-            if (next.phase === 'ready' || next.phase === 'encounterReady') {
-              setBanner('');
-            }
           },
         });
         setDisplayedGp(play.balanceAfter);
@@ -105,7 +110,7 @@ export function QuestPage({ service }: { service: GameService }): ReactNode {
         setBusy(false);
       }
     },
-    [adventurerId, service],
+    [adventurerId, config?.cards, service],
   );
 
   useEffect(() => {
@@ -139,7 +144,18 @@ export function QuestPage({ service }: { service: GameService }): ReactNode {
     }
     const next = await service.chooseEncounterOption({ adventurerId, questId, choiceId });
     setSession(next);
-    setBanner('Quest accepted. Free Spins await.');
+    const target = next.encounter?.moduleState['questTarget'];
+    const label = typeof target === 'number' ? `Find ${target} Survivors` : 'Quest chosen';
+    setBanner(`${label}. Press Begin Encounter.`);
+  }
+
+  async function beginEncounter(): Promise<void> {
+    if (!questId) {
+      return;
+    }
+    const next = await service.beginEncounterPlay(adventurerId, questId);
+    setSession(next);
+    setBanner('Begin Encounter. Free Spin 1 awaits.');
   }
 
   async function leave(): Promise<void> {
@@ -163,6 +179,12 @@ export function QuestPage({ service }: { service: GameService }): ReactNode {
   const canLeave = session.phase !== 'presenting' && !locked;
   const canWager = session.phase === 'ready' && !locked;
   const canLender = canLeave;
+  const canBeginEncounter = session.phase === 'awaitingEncounterStart' && !locked;
+  const allowedModifierIds = config.modifiers?.map((modifier) => modifier.id) ?? [];
+  const selectedQuest =
+    typeof session.encounter?.moduleState['questTarget'] === 'number'
+      ? `Find ${String(session.encounter.moduleState['questTarget'])} Survivors`
+      : null;
 
   return (
     <div className="shell quest-layout">
@@ -190,12 +212,13 @@ export function QuestPage({ service }: { service: GameService }): ReactNode {
         </div>
       </div>
 
-      <div className="banner">{banner}</div>
-      <ReelHost cards={config.cards} onReady={onHostReady} />
+      <div className={banner ? 'banner filled' : 'banner'}>{banner}</div>
+      <ReelHost cards={config.cards} allowedModifierIds={allowedModifierIds} onReady={onHostReady} />
 
       {session.phase === 'awaitingEncounterChoice' && session.encounter?.pendingChoice ? (
         <div className="parchment">
-          <h2>{session.encounter.pendingChoice.title}</h2>
+          <h2>{config.encounterIntro?.title ?? session.encounter.pendingChoice.title}</h2>
+          <p>{config.encounterIntro?.body ?? session.encounter.pendingChoice.prompt}</p>
           <p>{session.encounter.pendingChoice.prompt}</p>
           <div className="row">
             {session.encounter.pendingChoice.options.map((option) => (
@@ -204,6 +227,17 @@ export function QuestPage({ service }: { service: GameService }): ReactNode {
               </button>
             ))}
           </div>
+        </div>
+      ) : null}
+
+      {session.phase === 'awaitingEncounterStart' ? (
+        <div className="parchment">
+          <h2>{config.encounterIntro?.title ?? 'Encounter'}</h2>
+          <p>{config.encounterIntro?.body ?? 'Press Begin Encounter to start Free Spins.'}</p>
+          {selectedQuest ? <p>Selected Quest: {selectedQuest}</p> : null}
+          <button className="btn primary" type="button" disabled={!canBeginEncounter} onClick={() => void beginEncounter()}>
+            Begin Encounter
+          </button>
         </div>
       ) : null}
 
@@ -251,7 +285,7 @@ export function QuestPage({ service }: { service: GameService }): ReactNode {
           </select>
         </label>
         <button className="btn primary" type="button" disabled={!canSpin} onClick={() => void spin()}>
-          Spin
+          {session.phase === 'encounterReady' ? 'Free Spin' : 'Spin'}
         </button>
         <button className="btn" type="button" onClick={() => { setRules(true); }}>
           Rules
@@ -272,6 +306,7 @@ export function QuestPage({ service }: { service: GameService }): ReactNode {
           service={service}
           adventurerId={adventurerId}
           questId={questId}
+          sessionPhase={session.phase}
           onChanged={() => {
             void reload();
           }}

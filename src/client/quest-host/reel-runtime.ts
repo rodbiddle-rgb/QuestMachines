@@ -16,6 +16,7 @@ export class ReelScene extends Phaser.Scene {
   private eggs: Phaser.GameObjects.Arc[] = [];
   private cards: CardDefinition[] = [];
   private window: CardId[][] = [];
+  private allowedModifierIds = new Set<string>();
 
   constructor() {
     super('reels');
@@ -51,6 +52,10 @@ export class ReelScene extends Phaser.Scene {
         this.cells[reel]?.[row]?.setStrokeStyle(4, 0xfacc15);
       },
     };
+  }
+
+  setAllowedModifierIds(ids: readonly string[]): void {
+    this.allowedModifierIds = new Set(ids);
   }
 
   setCards(cards: CardDefinition[]): void {
@@ -127,7 +132,7 @@ export class ReelScene extends Phaser.Scene {
       }
     }
     for (const modifier of modifiers) {
-      if (modifier.id !== 'golden_egg') {
+      if (modifier.id !== 'golden_egg' || !this.allowedModifierIds.has(modifier.id)) {
         continue;
       }
       const rect = this.cells[modifier.reelIndex]?.[modifier.row];

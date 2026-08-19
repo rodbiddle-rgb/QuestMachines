@@ -105,6 +105,25 @@ describe('state machine helpers', () => {
       }),
     ).toBe('encounterReady');
   });
+
+  it('waits for Begin Encounter after a triggering base Spin', () => {
+    expect(
+      phaseAfterAcknowledge({
+        intent: 'baseSpin',
+        encounterTriggered: true,
+        needsChoice: false,
+        encounterEnded: false,
+      }),
+    ).toBe('awaitingEncounterStart');
+    expect(
+      phaseAfterAcknowledge({
+        intent: 'baseSpin',
+        encounterTriggered: true,
+        needsChoice: true,
+        encounterEnded: false,
+      }),
+    ).toBe('awaitingEncounterChoice');
+  });
 });
 
 describe('Caper', () => {

@@ -1,6 +1,7 @@
-import type { CommittedPlay, PresentationCommand } from '../../shared/types.ts';
+import type { CardDefinition, CommittedPlay, PresentationCommand } from '../../shared/types.ts';
 import { audio } from '../audio.ts';
 import type { ReelApi } from './ReelHost.tsx';
+import { paylineWinText, spinTotalText } from './win-copy.ts';
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => {
@@ -14,6 +15,7 @@ export async function presentCommand(
   setBanner: (value: string) => void,
   originalWindow: CommittedPlay['outcome']['window'],
   modifiers: CommittedPlay['outcome']['modifiers'],
+  cards: CardDefinition[],
 ): Promise<void> {
   switch (command.type) {
     case 'spinReels':
@@ -31,20 +33,25 @@ export async function presentCommand(
       audio.beep('stop');
       await sleep(280);
       break;
-    case 'highlightPayline':
+    case 'highlightPayline': {
       audio.beep('win');
-      api.highlight(command.result.cells, 0xf5d76e);
-      setBanner(`Line ${command.result.paylineId} ${command.result.direction} +${command.result.award} GP`);
-      await sleep(700);
+      api.highlight(command.result.cells, 0x7cfbff);
+      const cardName =
+        cards.find((card) => card.id === command.result.cardId)?.name ?? command.result.cardId;
+      setBanner(paylineWinText(command.result, cardName));
+      await sleep(1100);
       api.clearHighlight();
       break;
+    }
     case 'showExtraAward':
       setBanner(`${command.award.note}: +${command.award.amount} GP`);
-      await sleep(600);
+      await sleep(800);
       break;
     case 'showSpinTotal':
-      setBanner(command.amount > 0 ? `Total Spin Win ${command.amount} GP` : '');
-      await sleep(500);
+      if (command.amount > 0) {
+        setBanner(spinTotalText(command.amount));
+        await sleep(1600);
+      }
       break;
     case 'showEncounterTrigger':
       audio.beep('trigger');

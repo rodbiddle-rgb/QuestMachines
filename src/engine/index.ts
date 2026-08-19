@@ -13,6 +13,7 @@ export {
   canCommitFree,
   canAcknowledge,
   canChooseEncounter,
+  canBeginEncounterPlay,
 } from './state-machine.ts';
 export { assertWager, spinCost, defaultWager, assertFunds, activeLineCount } from './wager.ts';
 export type { QuestDefinition } from './policies.ts';

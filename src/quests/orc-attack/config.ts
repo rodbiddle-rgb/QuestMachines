@@ -113,6 +113,18 @@ export const orcAttackConfig: QuestConfig = {
     '30': 100,
     '50': 500,
   },
+  encounterIntro: {
+    title: 'Encounter',
+    body: 'Hiding Places have opened. Choose one Survivor Quest, then press Begin Encounter before any Free Spin is played.',
+  },
+  playerRules: [
+    'Survivor frequency increases during the Encounter.',
+    'Every Survivor appearing anywhere during the Encounter adds +1 to the Quest tally.',
+    'You choose one Quest: Find 15, 30, or 50 Survivors. That choice can be made only once per Encounter.',
+    'Retriggered Free Spins do not grant a new Quest.',
+    'Quest bounty is awarded only if the chosen target is completed.',
+    'Encounter Win is all Encounter payline awards plus the Quest bounty, if achieved.',
+  ],
   mathNotes:
     'Provisional tuning. Starting analysis paytable from the specification. Strip weights and Quest bounty multipliers are not final.',
 };

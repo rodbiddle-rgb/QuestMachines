@@ -47,6 +47,7 @@ const mini: QuestConfig = {
     retrigger: { additionalFreeSpins: 15 },
   },
   mathNotes: 'test',
+  playerRules: [],
 };
 
 function blank(): string[][] {

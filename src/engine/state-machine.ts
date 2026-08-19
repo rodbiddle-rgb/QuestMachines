@@ -4,7 +4,8 @@ export type SessionEvent =
   | { type: 'commitBase'; encounterTriggered: boolean; needsChoice: boolean }
   | { type: 'commitFree'; encounterEnded: boolean }
   | { type: 'acknowledge' }
-  | { type: 'chooseEncounter' };
+  | { type: 'chooseEncounter' }
+  | { type: 'beginEncounterPlay' };
 
 const PRESENTING: SessionPhase = 'presenting';
 
@@ -33,6 +34,11 @@ export function nextPhase(phase: SessionPhase, event: SessionEvent): SessionPhas
       if (phase !== 'awaitingEncounterChoice') {
         throw new Error(`Cannot choose Encounter option from phase '${phase}'`);
       }
+      return 'awaitingEncounterStart';
+    case 'beginEncounterPlay':
+      if (phase !== 'awaitingEncounterStart') {
+        throw new Error(`Cannot begin Encounter play from phase '${phase}'`);
+      }
       return 'encounterReady';
     default: {
       const _never: never = event;
@@ -51,7 +57,7 @@ export function phaseAfterAcknowledge(args: {
     if (!args.encounterTriggered) {
       return 'ready';
     }
-    return args.needsChoice ? 'awaitingEncounterChoice' : 'encounterReady';
+    return args.needsChoice ? 'awaitingEncounterChoice' : 'awaitingEncounterStart';
   }
   return args.encounterEnded ? 'ready' : 'encounterReady';
 }
@@ -61,7 +67,12 @@ export function canChangeWager(phase: SessionPhase): boolean {
 }
 
 export function canLeaveQuest(phase: SessionPhase): boolean {
-  return phase === 'ready' || phase === 'encounterReady' || phase === 'awaitingEncounterChoice';
+  return (
+    phase === 'ready' ||
+    phase === 'encounterReady' ||
+    phase === 'awaitingEncounterChoice' ||
+    phase === 'awaitingEncounterStart'
+  );
 }
 
 export function canCommitBase(phase: SessionPhase): boolean {
@@ -78,4 +89,8 @@ export function canAcknowledge(phase: SessionPhase): boolean {
 
 export function canChooseEncounter(phase: SessionPhase): boolean {
   return phase === 'awaitingEncounterChoice';
+}
+
+export function canBeginEncounterPlay(phase: SessionPhase): boolean {
+  return phase === 'awaitingEncounterStart';
 }

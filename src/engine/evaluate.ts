@@ -13,6 +13,7 @@ import { ENGINE_VERSION } from '../shared/types.ts';
 import type { WagerSettings } from '../shared/wager.ts';
 import { evaluatePaylines, sumAwards } from './paylines.ts';
 import type { QuestDefinition } from './policies.ts';
+import { questModifierIds } from './policies.ts';
 import type { Rng } from './rng.ts';
 import { evaluateScatter } from './scatter.ts';
 import { buildWindow, drawStops, getReelSet } from './window.ts';
@@ -100,17 +101,18 @@ export function evaluate(input: EvaluateInput): {
     window = buildWindow(strips, stops, config.layout.rowCount);
   }
 
+  const allowedModifierIds = questModifierIds(definition);
   let modifiers: ModifierPlacement[] = [];
-  if (debug?.forceModifier) {
+  if (debug?.forceModifier && allowedModifierIds.has(debug.forceModifier.id)) {
     modifiers = [debug.forceModifier];
-  } else {
+  } else if (!debug?.forceModifier) {
     const windowCtx = { config, window, mode, inEncounter };
     for (const policy of definition.modifierPolicies) {
       modifiers.push(...policy.apply(windowCtx, rng));
     }
   }
 
-  if (debug?.forceGoldenEggGoose) {
+  if (debug?.forceGoldenEggGoose && allowedModifierIds.has('golden_egg')) {
     const forced = applyForcedGooseWithEgg(window, config.wild.cardId, modifiers);
     window = forced.window;
     modifiers = forced.modifiers;

@@ -21,6 +21,7 @@ import type { Rng } from '../../engine/rng.ts';
 import { SeededRng, WebCryptoRng } from '../../engine/rng.ts';
 import {
   canAcknowledge,
+  canBeginEncounterPlay,
   canChangeWager,
   canChooseEncounter,
   canCommitBase,
@@ -31,6 +32,7 @@ import {
 import { beginEncounter } from '../../engine/encounter-start.ts';
 import { assertFunds, assertWager, defaultWager, spinCost } from '../../engine/wager.ts';
 import { getQuestDefinition, listQuestDefinitions, toPublicQuestConfig, toQuestSummary } from '../../quests/registry.ts';
+import { questModifierIds } from '../../engine/policies.ts';
 import type { AcknowledgeRequest, ChoiceRequest, CommitSpinRequest, GameService } from '../contract.ts';
 import { ledgerRow, newAdventurer, type Persistence } from '../persistence.ts';
 
@@ -316,6 +318,19 @@ export class LocalGameService implements GameService {
       definition.config,
       lockedTotal,
     );
+    session.phase = 'awaitingEncounterStart';
+    await this.persistence.putSession(session);
+    return session;
+  }
+
+  async beginEncounterPlay(adventurerId: AdventurerId, questId: QuestId): Promise<QuestSessionView> {
+    const session = await this.ensureSession(adventurerId, questId);
+    if (!canBeginEncounterPlay(session.phase) || !session.encounter) {
+      throw new GameServiceError('illegal_phase', 'Encounter play cannot begin yet');
+    }
+    if (session.encounter.pendingChoice) {
+      throw new GameServiceError('choice_required', 'Choose a Quest before beginning the Encounter');
+    }
     session.phase = 'encounterReady';
     await this.persistence.putSession(session);
     return session;
@@ -356,6 +371,7 @@ export class LocalGameService implements GameService {
       lastOutcome: session.pendingCommit?.outcome ?? session.lastOutcome,
       encounter: session.encounter,
       rngImplementation: this.rngFactory().implementationId,
+      armedDebug: (await this.persistence.getDebugArm(adventurerId, questId)) ?? null,
     };
   }
 
@@ -376,12 +392,22 @@ export class LocalGameService implements GameService {
       case 'forceEncounter':
         await this.persistence.putDebugArm(adventurerId, questId, { forceEncounter: true });
         break;
-      case 'forceModifier':
+      case 'forceModifier': {
+        const allowed = questModifierIds(getQuestDefinition(questId));
+        if (!allowed.has(command.placement.id)) {
+          throw new GameServiceError('unsupported_modifier', 'This Quest has no such Card Modifier');
+        }
         await this.persistence.putDebugArm(adventurerId, questId, { forceModifier: command.placement });
         break;
-      case 'forceGoldenEggGoose':
+      }
+      case 'forceGoldenEggGoose': {
+        const allowed = questModifierIds(getQuestDefinition(questId));
+        if (!allowed.has('golden_egg')) {
+          throw new GameServiceError('unsupported_modifier', 'This Quest has no Golden Egg Modifier');
+        }
         await this.persistence.putDebugArm(adventurerId, questId, { forceGoldenEggGoose: true });
         break;
+      }
       case 'setEncounterState': {
         if (session.encounter) {
           session.encounter = {

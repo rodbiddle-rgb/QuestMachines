@@ -114,4 +114,14 @@ export const gooseWishConfig: QuestConfig = {
   ],
   mathNotes:
     'Provisional tuning. Paytable honours the required hierarchy but is not a final math file. Golden Egg appearance starts at 10% with a 2× additional line award.',
+  encounterIntro: {
+    title: 'Encounter',
+    body: 'Wishes scatter and Free Spins begin only after you press Begin Encounter. A Golden Egg on Goose may enhance a left-to-right five-Card line. During Free Spins, a Golden-Egg Goose can start the Caper.',
+  },
+  playerRules: [
+    'Press Begin Encounter before the first Free Spin.',
+    'Golden Egg may appear on Reel 5. It belongs only to this Quest.',
+    'A left-to-right five-Card win whose Reel 5 cell carries the Golden Egg receives that line’s extra award.',
+    'If a Goose carrying the Golden Egg appears during Free Spins, the Caper may begin. Caper does not create new Golden Egg awards.',
+  ],
 };
