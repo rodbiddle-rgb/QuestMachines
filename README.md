@@ -8,14 +8,14 @@ This project is **not** gambling-certified and must not be described as such.
 
 ## Current phase
 
-The project follows RADIO. We are in **Design**. Application code has not started.
+The project follows RADIO. We are in **Design Review**. Application code has not started.
 
-The proposed architecture, stack, interfaces, state machines, risks, and implementation plan are in:
+Architecture and stack are approved, subject to the decisions recorded in:
 
 - [docs/DESIGN.md](docs/DESIGN.md)
-- [docs/adr/](docs/adr/) — Architecture Decision Records (Proposed until Design is approved)
+- [docs/adr/](docs/adr/)
 
-Do not implement until that design is approved.
+Do not implement until implementation is explicitly approved.
 
 ## Intended layers
 

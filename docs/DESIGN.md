@@ -1,189 +1,214 @@
-# QuestMachines — Design (RADIO Design phase)
+# QuestMachines — Design Review
 
-**Status:** Proposed. Do not implement until this document is approved.
+**Status:** Design Review. Architecture and stack are approved, subject to the decisions in this revision. **Do not implement until implementation is explicitly approved.**
 
 **Scope:** Architecture, interfaces, state machines, testing, and an ordered implementation plan for a browser-first fantasy spinning-reel platform. The first prototype must run two deliberately different Quests — **ORC ATTACK** and **GOOSE WISH** — on one generic engine.
 
 This document uses Australian/British English. Project terms (Card, Encounter, Gold Piece / GP, Modifier, Sub-Encounter) are used as specified.
 
+**Implementation has not begun.** This revision updates design documents only.
+
 ---
 
 ## How to read this
 
-1. **Part I** validates the specification: contradictions, gaps, and recommendations that are *not* silent product decisions.
-2. **Part II** is the architecture.
-3. **Part III** restates the review pack requested at the end of the brief (sections A–H).
+1. **Part I** — specification review, with owner decisions recorded.
+2. **Part II** — architecture (approved, with corrections in this revision).
+3. **Part III** — review pack A–H.
 
-Decisions marked **RECOMMENDATION** are minor or technical and should be accepted or replaced explicitly.
-
-Decisions marked **OPEN** are product or mathematics choices. Implementation of the affected mechanic must not invent an answer.
+Paytable amounts, strip weights, Quest-bounty multipliers, Survivor Encounter frequency, Golden Egg appearance rate, and the Golden Egg multiplier are **mathematics tuning parameters**. They live in versioned Quest configuration and are adjusted through the headless simulator. They are not owner decisions at Design time unless a rule (not a number) is missing.
 
 ---
 
 # Part I — Specification review
 
-## 1. What the specification already settles well
+## 1. What remains settled
 
-The following are internally consistent and should be treated as constraints, not suggestions:
-
-- Layered authority: Shell → Engine → Game Service interface → Local Game Service, with later replacement by a remote authoritative service.
+- Layered authority: Shell → presentation host → Game Service interface → Local Game Service, later replaceable by a remote authoritative service.
 - Browser prototype, no device lockouts, not gambling-certified.
 - Deliberate Spin, no autoplay, no automatic Max Bet, no silent wager reduction.
 - Outcome committed before presentation; animation cannot change it.
-- Encounter is persistent, locks wager, accumulates Encounter Win, credits once at completion.
-- Configuration for ordinary differences; modules for unusual mechanics.
+- Encounter is persistent, locks wager, accumulates Encounter Win, credits once when the Encounter economically completes.
+- Configuration for ordinary differences; policies for unusual mechanics.
 - Versioned Quest configs; audit that can reconstruct committed play.
 - Deterministic RNG behind an interface; Developer Mode through the real engine.
 - Player sees current GP only. Audit, statistics, RTP, and Max Payout are not player-facing.
 - Both Quests available immediately. No progression, achievements, or statistics pages.
 
-## 2. Internal tensions (not necessarily errors)
+## 2. Internal tensions (not errors)
 
 ### 2.1 RTP invariance versus line-dependent extras
 
-The specification requires theoretical RTP to remain materially stable across wager and payline options, with bet size changing award magnitude rather than probability.
+Theoretical RTP must remain materially stable across wager and payline options. Bet size changes award magnitude, not probability.
 
-Line wins and Quest bounty (multiplier × total triggering wager) scale with the purchased wager, so those components can stay RTP-stable.
+Line wins, Caper line wins, and Quest bounty (multiplier × total triggering wager) scale with purchased stake, so those components can stay RTP-stable.
 
-Two mechanics do **not** scale purely with “number of lines × GP per line” in an obvious way:
+**Golden Egg enhancement** applies per qualifying **left-to-right** five-Card payline whose Reel 5 cell carries the Egg. Which physical lines are active changes how often that geometry occurs. One-line play uses only the middle line, so Eggs on the top or bottom Reel 5 cells never enhance that stake. That is a consequence of the approved rule, not a reason to change it.
 
-- **Golden Egg bonus** applies only to a five-Card **left-to-right** win whose Reel 5 position carries the Modifier. Which physical paylines are active changes how often that geometry occurs. One-line play (almost certainly the middle line) has a different Egg-bonus profile to ten-line play.
-- **Caper** triggers from Egg-on-Goose, which is window-based and line-independent, then pays **every active payline in both directions**. Trigger rate stays constant while cost and Caper awards both scale with lines, so Caper RTP can be stable even if the bonus above is not.
+Simulation must report RTP at **every** payline block and treat material drift as a mathematics defect to be tuned in config (strips, Egg rate, Egg multiplier), not by engine special cases.
 
-This is an Australian-style convention colliding with a line-conditional Modifier. It is not a reason to change the rule. It **is** a reason to simulate RTP at **every** payline block, not only at maximum lines, and to treat material drift as a mathematics defect.
+### 2.2 Paying-spin frequency is defined only at full paylines
 
-### 2.2 “Paying-spin frequency” is defined only at full paylines
-
-ORC ATTACK targets about one paying spin per three to four spins **at full paylines**. Fewer purchased lines will reduce hit frequency. That is expected and must not be “fixed” by inflating one-line hit rate.
+ORC ATTACK targets about one paying spin per three to four spins **at full paylines**. Fewer purchased lines will reduce hit frequency. That is expected.
 
 ### 2.3 Navigation lock versus Encounter suspend versus crash recovery
-
-Section 26 forbids leaving a Quest after a Spin is committed until processing completes. Section 19 requires crash-safe restoration of committed state. Encounter play may be left and suspended.
-
-Those can coexist if the rules are:
 
 | Situation | Player navigation | Restoration |
 | --- | --- | --- |
 | Base game, Ready | Questboard allowed | n/a |
-| Base or Encounter, committed Spin not yet acknowledged | **Locked** (crash still restores) | Replay presentation of the **same** commit; never draw a new outcome |
-| Encounter, waiting for Quest choice or next Free Spin | **Suspend allowed** | Resume at that waiting state |
-| Encounter, Caper presentation in progress | **Locked** (crash still restores) | Replay remaining committed Caper steps |
+| Base or Encounter, committed result not yet acknowledged | **Locked** | Replay presentation of the **same** commit; never draw a new outcome; never re-credit |
+| Encounter, waiting for Quest choice or next Free Spin | **Suspend allowed** | Resume that Quest’s suspended state |
+| Encounter, Caper presentation in progress | **Locked** | Replay remaining committed Caper steps |
 
-**RECOMMENDATION:** Adopt the table above. Do not auto-spin on restore. Do not allow a second outcome for a committed wager.
+Do not auto-spin on restore.
 
-### 2.4 Displayed GP versus committed GP
+Each Adventurer may hold **one independent suspended session per Quest**. ORC ATTACK and GOOSE WISH may both be suspended at once. Entering a Quest resumes that Quest only.
 
-If Gold is credited at commit, the purse jumps before reels land. If Gold is credited after animation, a crash can double-credit unless acknowledgement is persisted carefully.
+### 2.4 Natural Survivor versus Wild-assisted interpretations
 
-**RECOMMENDATION:** Ledger (authoritative balance) updates at commit. The on-screen purse shows `balanceBefore` until the presentation script reaches “Total Spin Win” or “Encounter complete”. Restoration never credits twice; acknowledgement is idempotent. This is a presentation choice, not a second set of game rules.
+On one payline/direction, evaluate all valid interpretations and pay only the highest. Natural Survivor combinations use the Survivor paytable. Wild-assisted ordinary combinations pay `assistedMultiplier` × the natural Card award (ORC ATTACK starting value 2; does not stack). Do not add Survivor-of-a-kind and an assisted premium on the same line.
 
-### 2.5 Natural Survivor versus Wild-assisted interpretations
+## 3. Owner decisions (this review)
 
-ORC ATTACK requires, on one payline/direction, evaluating all valid interpretations and paying only the highest. Natural Survivor combinations have their own paytable. Wild-assisted ordinary combinations pay 2× the natural Card award, not stacking.
+### OPEN-1 — GOOSE WISH paytable — decided
 
-That is consistent. The engine must compare interpretations **including** the 2× on the assisted one, then pick the maximum. It must not add Survivor-of-a-kind and assisted Warchief on the same line.
+Do **not** freeze a final GOOSE WISH paytable in Design.
 
-## 3. Actual specification gaps (must not be filled silently)
+Required hierarchy (strictly increasing awards at each of 3 / 4 / 5, preserving player expectation):
 
-### OPEN-1 — GOOSE WISH paytable
+`Rogue < Fighter < Wizard < Cleric < Ring < Tower < Feather < Apprentice < Goose`
 
-ORC ATTACK has a full starting paytable. GOOSE WISH does not specify awards for Rogue, Fighter, Wizard, Cleric, Ring, Tower, Feather, Apprentice, or natural Goose 3/4/5.
+The paytable is **Quest configuration**. Implementation may load a starting analysis table that respects this hierarchy. Final values are developed and tuned in the headless simulator during Implement/Operate. Changing those numbers must not require engine changes.
 
-Implementation of GOOSE WISH mathematics cannot begin without a starting table, even if it is later simulation-tuned.
+GOOSE WISH targets remain:
 
-### OPEN-2 — Golden Egg bonus amount and stacking
+- approximately 90% theoretical RTP
+- high volatility
+- meaningful ordinary base-game wins
+- high variance caused primarily by Caper, not by a barren base game
 
-The base-game Egg effect is “an additional Golden Egg bonus” on a qualifying five-Card L→R win. The amount is unspecified.
+### OPEN-2 — Golden Egg bonus — decided
 
-Also unspecified: if several active paylines each complete a five-Card L→R through the Egg cell, is the bonus paid **once per spin** or **once per qualifying payline**?
+Applies **per qualifying payline**, not once per spin.
 
-Independent paylines argue per-line. The wording “an additional bonus” is singular.
+A payline qualifies when:
 
-**RECOMMENDATION (needs explicit approval):** pay once per qualifying payline, scaled by GP per line, as a separate award line in the audit (not folded silently into the Card pay). Reject this if you want a single bonus cap.
+- it is active
+- it is evaluated **left-to-right**
+- it has a five-Card winning interpretation
+- the Reel 5 Card on that payline carries the Golden Egg Modifier
 
-### OPEN-3 — Golden Egg during Caper
+Each such payline receives its own enhancement.
 
-Caper re-evaluates the window after each temporary Goose. The original Egg stays on the original Reel 5 Goose. The specification says each step is a fresh window evaluation **for payout purposes**, with no new Egg roll.
+Starting analysis value: **Golden Egg qualifying payline award = 2 × that payline’s normal award** (the award already selected as the highest valid interpretation, already scaled by GP per line). This is a **multiplier**, not a fixed GP prize. It is configurable and simulation-tunable.
 
-It does **not** say whether the Egg **bonus** can fire again on Caper steps when a five-Card L→R win completes on that Goose.
+Right-to-left wins do **not** receive Golden Egg enhancement merely because they originate on Reel 5.
 
-If it can, Caper expected value may be dominated by repeated Egg bonuses rather than by the advertised traversal. That would still be implementable, but it is a mathematics design choice.
+Record Egg enhancement as its own award component in the audit, not silently folded into the Card pay so that simulation can attribute it.
 
-**RECOMMENDATION (needs explicit approval):** Egg **Modifier remains visible** on the original Goose during Caper; Egg **bonus applies only to the original static Free Spin evaluation**, not to temporary Caper steps. Caper pays line wins from transformations only. If you prefer the literal “full evaluation”, say so — the engine can do either as a policy flag.
+### OPEN-3 — Golden Egg during Caper — decided
 
-### OPEN-4 — Retrigger counter arithmetic
+Golden Egg enhancement does **not** re-trigger during Caper temporary evaluations.
 
-Specified example: 8 remaining → retrigger → 23 remaining (that is +15 with no decrement in between).
+The original static Free Spin window receives all applicable Golden Egg awards **before** Caper begins.
 
-A conventional consume-then-add flow is: display 8, consume this Free Spin to 7, add 15 → 22. That does **not** match the example.
+Caper evaluations calculate **ordinary payline awards only**.
 
-**RECOMMENDATION (needs explicit approval):** Follow the example literally. Remaining is the number of Free Spins still to play **after** the current one has already been consumed, *or* remaining is not consumed until after retrigger addition — the observable result is `remaining := remaining + 15` at retrigger time, with consumption defined so that 8 + 15 = 23. The implementation plan will document the exact order in the Encounter state machine once this is confirmed. See §9.3.
+Temporary Goose substitutions must not generate new Golden Egg awards.
 
-### OPEN-5 — Multiple suspended Encounters
+The Golden Egg Modifier **remains attached** to the original triggering Goose for presentation and state reconstruction. It does not travel. Temporary Geese do not inherit it.
 
-The text allows playing another Quest while **one** Quest has a suspended Encounter. It does not say what happens if Quest B then enters its own Encounter.
+### OPEN-4 — Free Spin retrigger arithmetic — decided
 
-**RECOMMENDATION (needs explicit approval):** Allow at most one suspended Encounter **per Quest**, and allow several Quests to be suspended at once. Per-Quest isolation already requires this; forbidding a second Encounter adds a global product rule the engine should not invent.
+Use the requirement literally.
 
-### OPEN-6 — Duplicate Adventurer names
+If the game displays **8 Free Spins Remaining** when a retrigger resolves:
 
-Identity is local. Unique internal IDs are required. Whether two Adventurers on one device may share a display name is unspecified.
+`8 + 15 = 23` Free Spins Remaining.
 
-**RECOMMENDATION:** Allow duplicate names. Distinguish them in the Gate list by created date, not by renaming the player.
+The active Free Spin must not be deducted twice. Exact counter semantics: §11.3.
 
-### OPEN-7 — Moneylender placement
+### OPEN-5 — Suspended Encounters — decided
 
-Always accessible, including above zero, never recorded as winnings. Unspecified whether it is available **inside** a Quest during Ready / Encounter-wait.
+Yes. One independently suspended state **per Quest** per Adventurer. Both initial Quests may hold suspended Encounters simultaneously. Entering a Quest with suspended state resumes that state.
 
-**RECOMMENDATION:** Available from the Shell and as an overlay on Quest Ready / Encounter-wait. Not available during a locked committed presentation.
+### OPEN-10 — 20-line map — decided
 
-### OPEN-8 — Developer Mode entry
+The conventional 5×3 twenty-payline map in §10.1 is approved, provided:
 
-Required, but the enablement path is unspecified.
+- every line is explicit configuration data
+- paylines are not hard-coded in the engine
+- 1-line selection is the primary line (middle straight)
+- the first 5 lines are a sensible 5-line subset
+- the first 10 lines are a sensible 10-line subset
+- 20 activates the complete map
 
-**RECOMMENDATION:** Enable with local flag `?dev=1` (persisted in `localStorage` for that device). Never ship a player-facing control. Treat as a prototype hazard for any later real-money build (see Part II §16).
+GOOSE WISH uses the first 10 lines of the **same** map, evaluated in both directions. Direction is not purchased separately.
 
-### OPEN-9 — Audit retention
+### OPEN-12 — Triggering Spin — decided
 
-The ledger is unbounded if kept forever in IndexedDB.
+A Spin that triggers an Encounter is still a normal paid base Spin.
 
-**RECOMMENDATION:** Prototype keeps a full per-Adventurer ledger with no automatic deletion except Developer Reset. Document that this is not a production retention policy.
+Sequence:
 
-### OPEN-10 — Payline maps
+1. Wager committed.
+2. Base Spin outcome generated.
+3. Base paylines evaluated (plus applicable extra awards on that base window).
+4. Base Spin award economically settled/credited to **main GP**.
+5. Encounter trigger recognised.
+6. Encounter initialised with **Encounter Win = 0**.
+7. Triggering wager configuration inherited and locked.
+8. Encounter proceeds (Quest choice if required, then Free Spins).
 
-“Exact line coordinates must be explicit configuration data.” They are not in the specification. A conventional 5×3 twenty-line map is proposed in §7.4 as **configuration to approve**, not as engine behaviour.
+The base Spin award is **not** included in Encounter Win.
 
-### OPEN-11 — Tie-breaks on equal interpretations
+### Settlement versus presentation acknowledgement — decided
 
-If two interpretations of one payline/direction pay the same GP, which is recorded and highlighted?
+See [ADR 0006](adr/0006-settlement-vs-acknowledgement.md) and §8.4.
 
-**RECOMMENDATION:** Highest award, then longest match, then stable Card order from the Quest paytable definition. Player-visible difference is only which Cards light up.
+Economic settlement must never depend on presentation completing. `acknowledge()` only allows the state machine to leave a presenting phase.
 
-### OPEN-12 — Triggering Spin awards versus Encounter Win
+### Caper evaluation — decided
 
-**RECOMMENDATION (standard Australian behaviour; please confirm):** The Spin that triggers the Encounter is a paid base Spin. Its payline awards credit the main balance (via the usual Total Spin Win). Scatter pays nothing. Encounter Win starts at 0 when Free Spins begin. Quest bounty and Free Spin awards join Encounter Win only.
+The original Free Spin window is economically evaluated **once** (ordinary paylines, scatter/retrigger, Golden Egg awards if any).
 
-## 4. Where the specification is likely to cause pain (said explicitly)
+Then every eligible Caper transformation creates a **separate payout evaluation** of the temporary window. Repeated winning paylines across separate Caper steps intentionally pay repeatedly. Those awards accumulate into Encounter Win.
 
-1. **Survivor 5-oak at 5,000 × GP per line** on a medium-low volatility game, plus a 500× total-bet Quest bounty, will fight the volatility target unless those events are extremely rare. Treat the published table as analysis starting values, as the specification already says. Do not hard-code them as identity.
+Caper temporary evaluations must **not** trigger:
 
-2. **GOOSE WISH is under-specified mathematically** relative to ORC ATTACK. Architecture can proceed; the Goose math pack cannot.
+- Wish retriggers
+- another Encounter
+- another Caper
+- Golden Egg awards
+- RNG calls
+- wagers
+- Free Spin consumption
 
-3. **Caper presentation is a first-class recoverability problem**, not a tween. If Phaser mutates the live window and re-queries the engine, interruption will desynchronise. The architecture below forbids that.
+## 4. Minor design defaults (not blocking)
 
-4. **A universal config language for Caper and Survivor Quest would be worse** than small TypeScript policies. The specification is right to refuse a monstrous config DSL. The risk is the opposite: leaking `if (questId === 'orc-attack')` into the engine. The policy registry exists to prevent that.
+These were unspecified. They do not change Quest rules. They are recorded so implementation does not invent them later; they may be overridden without redesigning the engine.
 
-5. **Local prototype mathematics will be visible in the JavaScript bundle** unless public and secret config are split now. That split is cheap today and expensive after the client is drawing its own reel stops.
+| Topic | Default |
+| --- | --- |
+| Duplicate Adventurer display names | Allowed; identity is `adventurerId` |
+| Moneylender | Shell and Quest overlay in Ready / Encounter-wait; not during locked presentation |
+| Developer Mode entry | `?dev=1`, persisted on the device; not a player-facing control |
+| Audit retention | Full per-Adventurer ledger in the prototype; Developer Reset may clear; not a production policy |
+| Equal payline interpretations | Highest award, then longest match, then stable Card order from the Quest paytable |
 
-6. **Two browser tabs** can double-commit if persistence is naive. IndexedDB is not a casino wallet. An exclusive per-Adventurer lock should be in v1 of the Local Game Service.
+## 5. Where the specification will still cause work (not contradictions)
 
-7. **“Approximately 90.0% RTP” with integer GP** will not be an exact `90.0000%` except by luck of strips. Simulation reports must show observed RTP with interval estimates, not a hardcoded 90.
+1. ORC ATTACK’s starting Survivor 5-oak (5,000 × GP per line) and large Quest bounties will fight medium-low volatility unless those events are rare. Tune in config.
+2. Caper recoverability is a committed-step playback problem. Phaser must not re-query the engine.
+3. Secret strips in a browser bundle are a later-server problem. Public vs secret config split is mandatory now.
+4. Two tabs can double-commit without an exclusive Adventurer lock. Lock in Local Game Service v1.
+5. “Approximately 90.0% RTP” with integer GP will not be an exact `90.0000%`. Reports use observed ratios and intervals.
 
 ---
 
 # Part II — Architecture
 
-## 5. Architectural summary
+## 6. Architectural summary
 
 ```
 ┌─────────────────────────────────────────────────────────┐
@@ -206,6 +231,7 @@ If two interpretations of one payline/direction pay the same GP, which is record
 │ Local Game Service                                      │
 │  persistence, locks, audit, Developer commands          │
 │  calls engine.evaluate()                                │
+│  persists economic commits BEFORE resolving             │
 └─────────────┬───────────────────────────────────────────┘
               │
 ┌─────────────▼───────────────────────────────────────────┐
@@ -215,43 +241,40 @@ If two interpretations of one payline/direction pay the same GP, which is record
 └─────────────────────────────────────────────────────────┘
 ```
 
-**Non-negotiable rule:** the client does not know how a window was chosen. It receives stops, Modifiers, evaluations, awards, Encounter patches, and a presentation plan. Phaser lands on those stops.
+**Non-negotiable:** the client does not choose windows. It receives stops, Modifiers, evaluations, awards, Encounter patches, and a presentation plan.
 
-**Second non-negotiable rule:** ORC ATTACK and GOOSE WISH files may import the engine; the engine may not import them.
+**Non-negotiable:** ORC ATTACK and GOOSE WISH files may import the engine; the engine may not import them and may not switch on Quest ID.
 
-## 6. Recommended stack
+**Non-negotiable:** money moves at commit, not at acknowledgement.
 
-Chosen for mathematics, testability, browser performance, and readability — not novelty.
+## 7. Recommended stack (approved)
+
+Chosen for mathematics, testability, browser performance, and readability.
+
+At **implementation time**, use the current supported stable **patch/minor** of TypeScript 6, React 19, Vite 8, and Phaser 4. Design prose must not be treated as a pin of a specific `x.y.z`.
 
 | Layer | Choice | Why |
 | --- | --- | --- |
-| Language | **TypeScript 6**, `strict`, `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes` | The specification requires strict typing; game math must not hide `undefined` behind `any`. |
-| App shell | **React 19** + **Vite 8** | Fits Gate, Questboard, overlays, settings. Boring routing and forms. Fast local loop. |
-| Routing | **React Router 7** (client-side) | Three real routes: Gate, Questboard, Quest. |
-| Reels / theatre | **Phaser 4** (current stable Phaser line as of 2026) isolated in a host component | Spec allowed Phaser 3 *or* another appropriate WebGL framework. Phaser 3 is out of feature development. Phaser stays out of the engine so we can fall back to Phaser 3 or PixiJS if the host integration is painful. |
-| Engine runtime | Same TS compiled for browser **and** Node | Headless simulation and a future server must run the identical evaluator. |
-| Tests | **Vitest** (Node environment for engine; jsdom only for shell) | Fast, TypeScript-native, no parallel rules implementation. |
-| Simulation | **Node CLI** (`src/sim`) importing the engine | Millions of spins; no canvas, no persistence. |
-| Persistence | **IndexedDB** via a tiny typed repository (native API + small wrapper, not an ORM) | Audit ledger will outgrow `localStorage`. Device audio settings may use `localStorage`. |
-| Config validation | **Zod** | Quest configs are data. Invalid strips or paytables must fail at load. |
+| Language | **TypeScript 6**, `strict`, `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes` | Game math must not hide `undefined`. |
+| App shell | **React 19** + **Vite 8** | Gate, Questboard, overlays, settings. |
+| Routing | **React Router 7** (client-side) | Gate, Questboard, Quest. |
+| Reels / theatre | **Phaser 4** isolated in a host component | Current stable Phaser line. Engine does not depend on it. |
+| Engine runtime | Same TS compiled for browser **and** Node | Play, tests, sim, future server. |
+| Tests | **Vitest** (Node for engine; jsdom only for shell) | No parallel rules implementation. |
+| Simulation | **Node CLI** (`src/sim`) | Millions of spins; no canvas. |
+| Persistence | **IndexedDB** via a tiny typed repository | Audit outgrows `localStorage`. Device audio may use `localStorage`. |
+| Config validation | **Zod** | Invalid strips or paytables fail at load. |
 | Linting | ESLint + typescript-eslint + **import boundaries** | Prevents client → engine evaluation imports. |
 | Formatting | Prettier | Uninteresting consistency. |
 | RNG production | `crypto.getRandomValues` through `Rng` | Unbiased integers; never `Math.random` in game code. |
-| RNG test | Seeded 32-bit generator (PCG32 or equivalent) behind the same `Rng` | Deterministic fixtures. |
-| CSS | Design tokens + CSS modules (or a single `shell.css`) | Fantasy theme is custom illustration, not utility-class soup. |
+| RNG test | Seeded 32-bit generator (PCG32 or equivalent) | Deterministic fixtures. |
+| CSS | Design tokens + CSS modules | Custom fantasy theme. |
 
-Explicitly **not** chosen:
+Explicitly **not** chosen: XState, Redux/Zustand, Tailwind, npm workspaces, Phaser-React binding libraries, fractional-money libraries.
 
-- **XState** — useful, but a handwritten discriminated-union machine is easier to audit against the spec.
-- **Redux / Zustand** — the Game Service is the store of record; React holds view state only.
-- **Tailwind** — not required; tends to produce unreadable shell markup for a themed inn/questboard.
-- **npm workspaces / published engine package** — premature. Enforce layers with folders and lint. Split packages when a real server exists.
-- **Phaser-React bindings libraries** — a `useEffect` host that creates and destroys the game is enough.
-- **Fractional number libraries** — GP is integer; RTP is a report, not a runtime type.
+**Phaser 4 caveat:** young major line. If host integration fails, swap only `src/client/presentation`.
 
-**Phaser 4 caveat:** it is a young major line (April 2026). If reel-stop precision, mobile context loss, or React teardown bugs appear, swap only `src/client/presentation`. That is an intended property of this design.
-
-## 7. Repository layout
+## 8. Repository layout
 
 Single package. Australian/British file names and comments.
 
@@ -259,77 +282,23 @@ Single package. Australian/British file names and comments.
 QuestMachines/
   README.md
   docs/
-    DESIGN.md                 ← this file
-    adr/                      ← architecture decision records
-    math/
-      orc-attack.md           ← strip notes, targets, sim commentary (later)
-      goose-wish.md
+    DESIGN.md
+    adr/
+    math/                     ← sim commentary during Operate
   src/
-    shared/                   ← types both sides may import (Gp, IDs, DTOs)
-      gp.ts
-      ids.ts
-      wager.ts
-      outcome.ts
-      session.ts
-      errors.ts
+    shared/
     engine/                   ← NO react, NO phaser, NO idb
-      version.ts
-      rng/
-      cards/
-      strips/
-      window/
-      paylines/
-      scatter/
-      wager/
-      evaluation/
-      encounter/
-      presentation-plan/
-      state-machine/
-      policies/               ← interfaces only
-      index.ts
-    quests/                   ← configs + policies; import engine, never client
+    quests/
       registry.ts
       orc-attack/
-        config.ts
-        survivor-quest.ts
       goose-wish/
-        config.ts
-        golden-egg.ts
-        caper.ts
     game-service/
-      contract.ts             ← GameService interface
+      contract.ts
       local/
-        service.ts
-        locks.ts
-        persistence/
-        audit.ts
-        developer.ts
     sim/
-      cli.ts
-      collect.ts
-      report.ts
     client/
-      main.tsx
-      app/
-      shell/                  ← Gate, Questboard, overlays, purse
-      audio/
-      quest-host/             ← Phaser bootstrap
-      presentation/           ← plan player, generic reels
-      quest-theatre/          ← optional per-Quest theatre (Caper playback)
-      developer/
   tests/
-    engine/
-    quests/
-    game-service/
-    fixtures/
-      seeds/
-      expected-outcomes/
-  public/
-    assets/
-      shell/
-      orc-attack/
-      goose-wish/
-      audio/
+  public/assets/
 ```
 
 **Import law (linted):**
@@ -342,32 +311,26 @@ QuestMachines/
 | `sim` | `shared`, `engine`, `quests`, `game-service` (in-memory adapter) |
 | `client` | `shared`, `game-service/contract` |
 
-`client` must not import `engine` or `quests/*/policy` files. It may receive `PublicQuestConfig` over the service.
+## 9. Game Service interface
 
-## 8. Game Service interface
+Async and transport-agnostic. Local implementation persists an **economic** commit **before** resolving the Promise.
 
-The interface is async and transport-agnostic. Local implementation writes the commit **before** resolving the Promise.
-
-### 8.1 Public versus secret configuration
-
-This is the single most important migration seam.
+### 9.1 Public versus secret configuration
 
 ```
 PublicQuestConfig    — name, flavour, tags, layout, paylines, paytable,
-                       wild/scatter rules as player-visible text inputs,
+                       wild/scatter rules as player-visible text,
                        asset keys, audio keys, wager options.
-                       Safe to ship to the browser.
 
 SecretQuestConfig    — reel strips, Modifier probabilities, Encounter
-                       strip substitutions, module constants used for
-                       generation. Stays inside the Game Service.
+                       strip substitutions, generation constants.
 ```
 
-The prototype Local Game Service holds both. The client animates from the **committed window**, not by walking secret strips. Prototype presentation may use a cosmetic display strip that happens to match the math strip; that is an asset choice, not an evaluation input.
+The client animates from the **committed window**. Cosmetic display strips must not determine stops.
 
-### 8.2 Contract (TypeScript sketch)
+Paytables are public configuration so Rules/Paytable overlays can render them. Changing a paytable value is a Quest version bump, not an engine change. GOOSE WISH hierarchy is validated against config, not hard-coded in evaluation.
 
-Names are illustrative; the approved design is the shape, not a promise of identical identifiers.
+### 9.2 Contract (shape, not frozen identifiers)
 
 ```typescript
 interface GameService {
@@ -397,42 +360,81 @@ interface GameService {
   chooseEncounterOption(request: ChoiceRequest): Promise<QuestSessionView>;
   acknowledge(request: AcknowledgeRequest): Promise<QuestSessionView>;
 
-  // Guarded: no-op / error unless Developer Mode is enabled on the service.
   inspect(adventurerId: AdventurerId, questId: QuestId): Promise<InspectView>;
   applyDeveloperCommand(command: DeveloperCommand): Promise<InspectView>;
 }
 ```
 
-`CommitSpinRequest` includes:
-
-- `requestId` (uuid) — **idempotency key**
-- `adventurerId`, `questId`
-- `intent`: `baseSpin` | `freeSpin`
-- expected `wager` snapshot — must match stored settings; mismatch is an error, never a silent coerce
-- optional `debug` overrides, ignored unless Developer Mode is on
-
-`CommittedPlayView` includes the full outcome DTO, `balanceBefore`, `balanceAfter` (main GP), Encounter meters, and `presentationPlan`.
-
-`acknowledge` is how the session leaves `Presenting*` states. It does not re-evaluate. It is idempotent on `commitId`.
+`CommitSpinRequest` includes `requestId` (economic idempotency), `intent: 'baseSpin' | 'freeSpin'`, and the expected wager snapshot. Mismatch is an error, never a silent coerce.
 
 Insufficient GP returns a typed error. The service never reduces paylines or GP per line to make the Spin fit.
 
-### 8.3 Why this survives a remote server
+`chooseEncounterOption` persists the locked Quest target. It does not pay Gold.
 
-| Concern | Local now | Remote later |
-| --- | --- | --- |
-| Transport | Promise in-process | `fetch` / WebSocket implementing the same contract |
-| Authority | Engine in the browser process | Engine on the server; client keeps the DTO |
-| RNG | Local `Rng` | Server `Rng`; client never sees draws |
-| Secret config | Same origin, still not used by Phaser | Never downloaded |
-| Idempotency | Protects double-click and StrictMode | Protects retries |
-| Persistence | IndexedDB | Server session; client may cache the last `QuestSessionView` |
+### 9.3 Three kinds of session data
 
-The Local Game Service must not expose extra methods that the client comes to depend on. Developer commands are already flagged as prototype-only.
+| Kind | What it is | Who mutates it | Survives crash |
+| --- | --- | --- | --- |
+| **Authoritative economic state** | Main GP, Encounter Win, Free Spin counters, locked wager, committed outcomes, ledger rows | `commitSpin`, Moneylender, Developer adjust, Encounter choice (target only) | Yes, as soon as the commit Promise has resolved |
+| **Presentation state** | Active `commitId`, index into `PresentationPlan`, on-screen purse lag | Client playing the plan | Reconstructible from the committed DTO; cursor may reset to the start of that commit |
+| **Presentation acknowledgement** | “This commit has been shown” | `acknowledge(commitId)` | Yes, as a phase flag only |
 
-## 9. Core engine interfaces
+### 9.4 `acknowledge()` is not a cashier
 
-### 9.1 Gold Piece
+`acknowledge(commitId)` means only:
+
+> The client has finished presenting this already-committed result, so the session may leave the current `Presenting*` phase.
+
+It must **never**:
+
+- evaluate paylines
+- call RNG
+- change awards
+- credit main GP
+- add to Encounter Win
+- consume or grant Free Spins
+- apply Quest bounty
+
+If `acknowledge` is never called, the ledger is still correct. The session remains in a presenting phase until ack or restore. Restore replays the same `CommittedPlayView`. Replaying cannot re-credit because credit already happened at commit.
+
+**Idempotency:**
+
+- `commitSpin(requestId)` — second call with the same id returns the original economic commit; it does not spin again.
+- `acknowledge(commitId)` — second call is a no-op on money; returns the current session view.
+- Presentation replay — read-only against the commit DTO.
+
+### 9.5 When money actually moves
+
+**Base Spin commit** (atomic persist, then resolve):
+
+1. Deduct total wager from main GP.
+2. Generate outcome.
+3. Evaluate base window.
+4. `mainGp += baseSpinAwards`.
+5. If Encounter triggered: create Encounter with `encounterWin = 0`, lock wager, set Free Spin counters (§11.3). Do **not** add `baseSpinAwards` to Encounter Win.
+6. Persist ledger + session, including presentation plan. `balanceAfter` is the post-credit main GP.
+
+**Free Spin commit** (atomic persist, then resolve):
+
+1. Consume one remaining Free Spin (§11.3) — once.
+2. Generate outcome (Encounter reel-set if policy says so).
+3. Evaluate **static** window: ordinary paylines, scatter retrigger, extra awards (including Golden Egg).
+4. If Caper triggers: resolve all Caper steps with ordinary paylines only; add Caper awards.
+5. `encounterWin +=` static awards + Caper awards. Main GP unchanged.
+6. Apply Encounter progress (Survivor tally, freeze at target).
+7. If scatter retrigger: `remaining += 15` (literal; see §11.3).
+8. If `remaining === 0` after retrigger handling: this commit **ends the Encounter economically**:
+   - add Quest bounty to `encounterWin` if the Quest completed
+   - `mainGp += encounterWin`
+   - mark Encounter closed on the session
+   - ledger records the Encounter credit as part of this same atomic persist (distinct from Moneylender; not mixed into the triggering base Spin)
+9. Persist. Presentation of totals happens after this.
+
+**On-screen purse:** may continue to show `balanceBefore` until the presentation script reaches Total Spin Win or Encounter complete. That is display lag, not delayed settlement.
+
+## 10. Core engine interfaces
+
+### 10.1 Gold Piece
 
 ```typescript
 type Gp = number & { readonly __brand: 'Gp' };
@@ -440,56 +442,57 @@ type Gp = number & { readonly __brand: 'Gp' };
 
 Runtime assertions: `Number.isInteger(n) && n >= 0` for balances and awards. Wager must be `> 0`. No division in the award path.
 
-### 9.2 Evaluation pipeline
+### 10.2 Evaluation pipeline
 
 `engine.evaluate(input): EngineResult`
 
-Steps, always in this order:
+Always in this order:
 
-1. Validate session phase and wager (engine is pure; the service has already checked funds).
-2. Select reel-set via `ReelSetPolicy` (default: `base`; Encounter may substitute).
-3. Draw stop indices — one unbiased integer per reel, range = strip length.
-4. Build visible window (3 consecutive symbols per reel, wrap).
-5. Run `ModifierPolicy[]` (may consume further RNG; draw order is versioned).
-6. Evaluate scatter from config (count Card ID in window).
+1. Validate phase and wager (pure; service already checked funds).
+2. Select reel-set via `ReelSetPolicy`.
+3. Draw stop indices — one unbiased integer per reel.
+4. Build visible window (three consecutive symbols per reel, wrap).
+5. Run `ModifierPolicy[]` (further RNG; draw order is versioned).
+6. Evaluate scatter **only if** `EvaluationMode` allows encounter side-effects (static windows: yes; Caper steps: no).
 7. Evaluate every **active** payline × every **configured** direction; per pair, keep the single highest interpretation.
-8. Run `ExtraAwardPolicy[]` (Egg bonus, Wild uplift already in step 7 if expressed as wild config).
-9. Update Encounter progress via `EncounterPolicy`.
-10. If a `SubEncounterPolicy` triggers, **fully resolve it in the engine now**, producing ordered steps and awards. Presentation later plays those steps. The engine does not yield mid-Caper for Phaser.
-11. Assemble `Outcome`, `EncounterStatePatch`, optional `PresentationPlan`.
-12. Return. The service persists, then responds.
+8. Run extra awards **only if** mode allows (Golden Egg on static windows; never on Caper steps).
+9. Update Encounter progress via `EncounterPolicy` (static Free Spin only).
+10. If a Sub-Encounter policy triggers on the **static** result, fully resolve it now. Each Caper step calls the payline evaluator with `EvaluationMode.caperTemporary`.
+11. Assemble `Outcome`, economic `EncounterStatePatch`, optional `PresentationPlan`.
+12. Return. The service persists economic effects, then responds.
 
-Simulation calls the same function with `includePresentationPlan: false`.
+```typescript
+type EvaluationMode =
+  | 'baseStatic'
+  | 'freeSpinStatic'
+  | 'caperTemporary';
+```
 
-### 9.3 Wild evaluation (engine, config-driven)
+| Mode | Paylines | Scatter / retrigger / new Encounter / new Caper | Golden Egg awards | RNG | Wager | Free Spin consume |
+| --- | --- | --- | --- | --- | --- | --- |
+| `baseStatic` | yes | yes (may start Encounter) | yes | already drawn for this spin | already committed | no |
+| `freeSpinStatic` | yes | retrigger only (no nested Encounter) | yes | already drawn | no | already consumed once at commit start |
+| `caperTemporary` | yes (ordinary awards only) | **no** | **no** | **no** | **no** | **no** |
 
-Config, not Quest ID:
+Simulation uses `includePresentationPlan: false`.
+
+### 10.3 Wild evaluation (config-driven)
 
 ```typescript
 interface WildConfig {
   cardId: CardId;
   substitutesFor: 'ordinaryCards';
-  neverSubstitutesFor: CardId[];      // Encounter Cards, etc.
+  neverSubstitutesFor: CardId[];
   naturalCombinationPays: boolean;
-  assistedMultiplier: 1 | 2;          // 2 ORC ATTACK, 1 GOOSE WISH
+  assistedMultiplier: number;       // ORC ATTACK starting 2; GOOSE WISH 1
   assistedMultiplierStacks: false;
   minMatch: 3;
 }
 ```
 
-For one payline/direction:
+`assistedMultiplier` is a tuning parameter in config, not a Quest ID branch.
 
-- Extract ordered cells.
-- For each payable Card type T that is not in `neverSubstitutesFor`:
-  - Count the leading run of T or substituting Wild.
-  - Look up `paytable[T][count]`.
-  - If any substituting Wild participated and T is not the Wild Card, multiply by `assistedMultiplier`.
-- If `naturalCombinationPays`, also evaluate a leading run of Wild Cards against `paytable[wild]`.
-- Choose the maximum by OPEN-11.
-
-Scatter Cards do not pay as line Cards unless a paytable row exists (neither initial Quest provides one).
-
-### 9.4 Scatter / Encounter trigger (engine, config-driven)
+### 10.4 Scatter (config-driven)
 
 ```typescript
 interface ScatterConfig {
@@ -500,19 +503,16 @@ interface ScatterConfig {
   scatterPaytable: null;
   awardFreeSpins: 15;
   retrigger: { additionalFreeSpins: 15 };
-  frequencyDuringEncounter: 'unchanged'; // strip choice is policy, not this flag
 }
 ```
 
 Trigger does not require max paylines.
 
-### 9.5 Mechanic policy interfaces
-
-Unusual behaviour is composed, not configured as a programming language.
+### 10.5 Mechanic policies
 
 ```typescript
 interface QuestDefinition {
-  config: QuestConfig;                 // includes secret strips when held server-side
+  config: QuestConfig;
   reelSetPolicy?: ReelSetPolicy;
   modifierPolicies: ModifierPolicy[];
   extraAwardPolicies: ExtraAwardPolicy[];
@@ -520,82 +520,62 @@ interface QuestDefinition {
   subEncounterPolicies: SubEncounterPolicy[];
 }
 
-interface ReelSetPolicy {
-  select(ctx: ModeContext): ReelSetId;
-}
-
-interface ModifierPolicy {
-  apply(ctx: WindowContext, rng: Rng): ModifierPlacement[];
-}
-
 interface ExtraAwardPolicy {
   evaluate(ctx: EvaluationContext): Award[];
 }
 
-interface EncounterPolicy {
-  promptOnStart?(ctx: EncounterStartContext): ChoicePrompt | null;
-  applyChoice?(ctx: ChoiceContext): EncounterStatePatch;
-  onFreeSpinEvaluated(ctx: FreeSpinContext): EncounterStatePatch;
-  completionAwards(ctx: EncounterEndContext): Award[];
-}
-
 interface SubEncounterPolicy {
-  shouldTrigger(ctx: FreeSpinContext): boolean;
-  resolve(ctx: FreeSpinContext, rng: Rng): SubEncounterResolution;
+  shouldTrigger(ctx: FreeSpinStaticContext): boolean;
+  resolve(ctx: FreeSpinStaticContext): SubEncounterResolution;
 }
 ```
 
-`SubEncounterResolution` contains ordered `steps[]` each with a **full window snapshot**, evaluations, and awards. RNG is passed only if a future Sub-Encounter needs it; **Caper must not use it**.
+`SubEncounterResolution.steps[]` each contain a full window snapshot, ordinary payline evaluations, and awards. **Caper `resolve` must not accept or call `Rng`.**
 
-The engine never mentions Survivor, Hiding Place, Goose, Wish, Golden Egg, or Caper.
+Golden Egg *placement* is a `ModifierPolicy` (uses RNG once on the static spin). Golden Egg *enhancement* is an `ExtraAwardPolicy` that no-ops unless `EvaluationMode` is static and the line qualifies (OPEN-2). The multiplier is read from config.
 
-### 9.6 Presentation plan
+The engine never mentions Survivor, Hiding Place, Goose, Wish, Golden Egg, or Caper by those names.
 
-A linear list of commands derived from the outcome. Fast Resolve (deferred) becomes “skip remaining commands”. Crash restore becomes “play from last acknowledged command, or replay from the start of this commit”.
+### 10.6 Presentation plan
 
-Command kinds (illustrative):
+Linear commands derived from the already-committed outcome. Fast Resolve (deferred) is “skip remaining commands”. Crash restore replays from the start of the commit (or from a stored cursor if one is persisted). Replay is not a new evaluate.
 
-- `spinReelsToWindow`
-- `applyModifierVisual`
-- `highlightPayline`
-- `showSpinTotal`
-- `showEncounterTrigger`
-- `showQuestChoice` (wait — actually a session phase, not a skippable visual)
-- `caperStep` (transform, evaluate visuals, restore)
-- `showQuestComplete`
-- `showEncounterTotal`
-- `returnToReady`
+Command kinds (illustrative): `spinReelsToWindow`, `applyModifierVisual`, `highlightPayline`, `showSpinTotal`, `showEncounterTrigger`, `caperStep`, `showQuestComplete`, `showEncounterTotal`.
 
-Theatre-specific rendering (the Goose walking the window) lives in `client/quest-theatre/goose-wish.ts` as a **player** of `caperStep` data, not as a second Caper implementation.
+Quest choice is a **session phase** (`AwaitingEncounterChoice`), not a skippable visual command that could be mistaken for settlement.
 
-## 10. Quest configuration schema
+Caper theatre in `client/quest-theatre/` **plays** `caperStep` data. It does not implement Caper.
 
-Versioned, JSON-serialisable, Zod-validated. Functions are not allowed in config.
+## 11. Quest configuration schema
+
+Versioned, JSON-serialisable, Zod-validated. Functions are not allowed in config. Mathematics knobs are fields, not engine constants.
 
 ```typescript
 interface QuestConfig {
   id: QuestId;
-  version: string;                 // bump when rules or math change
+  version: string;
   metadata: {
     name: string;
     shortFlavour: string;
     mechanicTags: string[];
   };
-  layout: { reelCount: 5; rowCount: 3 }; // numbers are data; these are the prototype values
+  layout: { reelCount: number; rowCount: number };
   cards: CardDefinition[];
+  paytableHierarchy?: CardId[];    // validation: strictly increasing awards
   reelSets: Record<ReelSetId, ReelStrip[]>;
   defaultReelSet: ReelSetId;
-  paylines: PaylineDefinition[];   // full physical map
-  paylineBlocks: number[];         // e.g. [1, 5, 10, 20] — first N lines
+  paylines: PaylineDefinition[];
+  paylineBlocks: number[];         // first N lines of paylines[]
   payDirections: Array<'L2R' | 'R2L'>;
   wager: {
-    gpPerLineOptions: [1, 2, 5, 10];
-    defaultPaylineBlock: 1;
-    defaultGpPerLine: 1;
+    gpPerLineOptions: Gp[];
+    defaultPaylineBlock: number;
+    defaultGpPerLine: Gp;
   };
   paytable: Record<CardId, { 3?: Gp; 4?: Gp; 5?: Gp }>;
   wild: WildConfig;
   scatter: ScatterConfig;
+  modifiers?: ModifierConfig[];    // includes Golden Egg multiplier
   assets: AssetManifest;
   audio: Record<AudioCueId, AssetId>;
 }
@@ -605,49 +585,72 @@ interface PaylineDefinition {
   rows: number[];                  // length reelCount, 0 = top
 }
 
-type ReelStrip = CardId[];         // virtual reel; stop is an index
+interface GoldenEggModifierConfig {
+  id: 'golden_egg';
+  reelIndex: 4;                    // Reel 5, 0-based
+  maxPerSpin: 1;
+  probabilityPerTenThousand: number; // starting analysis 1000 = 10%
+  rowSelection: 'uniformVisible';
+  qualifyingPaylineMultiplier: number; // starting analysis 2
+  qualifyingDirections: ['L2R'];
+  qualifyingMinMatch: 5;
+  appliesTo: 'staticWindowOnly';
+}
 ```
 
-Card definition includes `kind: 'standard' | 'premium' | 'wild' | 'encounter'` for paytable grouping and substitution class. Standard filler hierarchy is data: Rogue < Fighter < Wizard < Cleric. The engine does not know those names.
+GOOSE WISH `paytableHierarchy`:
 
-### 10.1 Proposed 5×3 twenty-line map (OPEN-10)
+`['rogue','fighter','wizard','cleric','ring','tower','feather','apprentice','goose']`
 
-Rows: `0` top, `1` middle, `2` bottom. This is a **conventional** map offered for approval, not claimed as the specification.
+A starting analysis paytable is **config data created at implementation**, not designed here. Tests assert the hierarchy. The simulator tunes the numbers and any bump is a Quest version, not an engine change.
 
-| Line | Rows |
-| ---: | --- |
-| 1 | 1,1,1,1,1 |
-| 2 | 0,0,0,0,0 |
-| 3 | 2,2,2,2,2 |
-| 4 | 0,1,2,1,0 |
-| 5 | 2,1,0,1,2 |
-| 6 | 0,0,1,2,2 |
-| 7 | 2,2,1,0,0 |
-| 8 | 1,2,2,2,1 |
-| 9 | 1,0,0,0,1 |
-| 10 | 0,1,0,1,0 |
-| 11 | 2,1,2,1,2 |
-| 12 | 1,0,1,0,1 |
-| 13 | 1,2,1,2,1 |
-| 14 | 0,1,1,1,0 |
-| 15 | 2,1,1,1,2 |
-| 16 | 1,1,0,1,1 |
-| 17 | 1,1,2,1,1 |
-| 18 | 0,2,0,2,0 |
-| 19 | 2,0,2,0,2 |
-| 20 | 0,2,2,2,0 |
+### 11.1 Approved 5×3 twenty-line map
 
-**ORC ATTACK:** all 20; blocks 1 / 5 / 10 / 20 mean “first N lines”, not an arbitrary subset.
+Rows: `0` top, `1` middle, `2` bottom. Entire table is Quest configuration.
 
-**GOOSE WISH:** **RECOMMENDATION** use lines 1–10 of the same map, blocks 1 / 5 / 10, each line evaluated L→R **and** R→L. Direction is not purchased separately. Maximum base wager 10 × 10 GP = 100 GP.
+| Line | Rows | Notes |
+| ---: | --- | --- |
+| 1 | 1,1,1,1,1 | Primary line: middle straight |
+| 2 | 0,0,0,0,0 | Top straight |
+| 3 | 2,2,2,2,2 | Bottom straight |
+| 4 | 0,1,2,1,0 | V |
+| 5 | 2,1,0,1,2 | Inverted V |
+| 6 | 0,0,1,2,2 | |
+| 7 | 2,2,1,0,0 | |
+| 8 | 1,2,2,2,1 | |
+| 9 | 1,0,0,0,1 | |
+| 10 | 0,1,0,1,0 | |
+| 11 | 2,1,2,1,2 | |
+| 12 | 1,0,1,0,1 | |
+| 13 | 1,2,1,2,1 | |
+| 14 | 0,1,1,1,0 | |
+| 15 | 2,1,1,1,2 | |
+| 16 | 1,1,0,1,1 | |
+| 17 | 1,1,2,1,1 | |
+| 18 | 0,2,0,2,0 | |
+| 19 | 2,0,2,0,2 | |
+| 20 | 0,2,2,2,0 | |
 
-If you want a different ten-line map, replace the data only.
+**Why the blocks are sensible:**
 
-## 11. Spin and Encounter state machines
+- **1 line** — line 1 only: the conventional middle payline. A player buying one line is buying the most readable path, not an edge zigzag.
+- **5 lines** — lines 1–5: three horizontals plus both diagonals (V and inverted V). That is the standard short map covering the whole window without clutter.
+- **10 lines** — lines 1–10: the 5-line set plus the usual additional bends. GOOSE WISH’s complete physical map.
+- **20 lines** — the full table. ORC ATTACK’s complete physical map.
 
-Handwritten, exhaustive switches, tested with transition tables. Illegal transitions throw; they are never coerced.
+Blocks mean “the first N entries of `paylines[]`”, never an arbitrary subset and never engine-hard-coded indices.
 
-### 11.1 Quest session (per Adventurer × Quest)
+ORC ATTACK: 20 lines, L→R only, blocks `[1, 5, 10, 20]`.
+
+GOOSE WISH: lines 1–10 of this same table, L→R **and** R→L, blocks `[1, 5, 10]`. Maximum base wager 10 × 10 GP = 100 GP.
+
+## 12. Spin and Encounter state machines
+
+Handwritten, exhaustive switches, tested with transition tables. Illegal transitions throw.
+
+### 12.1 Quest session (per Adventurer × Quest)
+
+Independent sessions: suspending GOOSE WISH does not affect ORC ATTACK.
 
 ```
                     enterQuest
@@ -658,9 +661,7 @@ Handwritten, exhaustive switches, tested with transition tables. Illegal transit
          │          └────┬────┘                               │
          │  setWager / leave / moneylender overlay            │
          │               │ commitSpin (base)                  │
-         │               ▼                                    │
-         │     SpinCommitted (persisted, funds moved)         │
-         │               │                                    │
+         │               │ ECONOMIC: wager + base awards      │
          │               ▼                                    │
          │         PresentingSpin                             │
          │               │                                    │
@@ -669,306 +670,225 @@ Handwritten, exhaustive switches, tested with transition tables. Illegal transit
          │               │                                    │
          │               ▼                                    │
          │        PresentingTotal                             │
-         │               │ acknowledge                        │
+         │               │ acknowledge (presentation only)    │
          │               ├──────── no Encounter ──────────────┘
          │               │
          │               ▼
-         │        EncounterStarting
+         │        EncounterStarting  (Encounter Win already 0)
          │               │
          │               ├─ policy prompt? ─► AwaitingEncounterChoice
          │               │                         │ chooseEncounterOption
+         │               │                         │ (locks target, no GP)
          │               ▼                         ▼
          │        EncounterReady ◄────────────────┘
          │               │
-         │               │ leaveQuest = suspend (persisted)
+         │               │ leaveQuest = suspend this Quest only
          │               │ commitSpin (freeSpin)
+         │               │ ECONOMIC: consume remaining once;
+         │               │ awards → Encounter Win;
+         │               │ if remaining 0 after retrigger:
+         │               │   bounty if due; credit Encounter Win to main GP
          │               ▼
-         │        FreeSpinCommitted
-         │               ▼
-         │        PresentingFreeSpin (+ optional PresentingSubEncounter)
-         │               │ acknowledge
-         │               ├─ remaining > 0 ──► EncounterReady
-         │               └─ remaining = 0 ──► PresentingEncounterComplete
-         │                                        │ acknowledge (credit Encounter Win)
-         └────────────────────────────────────────┘ Ready
+         │        PresentingFreeSpin (+ optional PresentingSubEncounter
+         │         then PresentingEncounterComplete if this commit ended it)
+         │               │ acknowledge (presentation only)
+         │               ├─ Encounter still open ──► EncounterReady
+         │               └─ Encounter already credited ──► Ready
 ```
 
-Wager changes: legal only in `Ready`. Not in `EncounterReady`.
+Wager changes: legal only in `Ready`.
 
-Navigation to Questboard: legal in `Ready` and `EncounterReady` / `AwaitingEncounterChoice`. Illegal from any `*Committed` / `Presenting*` state **in the UI**. Crashes still restore those states.
+Navigation: legal in `Ready`, `EncounterReady`, `AwaitingEncounterChoice`. UI-locked during `Presenting*`. Crashes restore presenting or wait states without a new outcome.
 
-### 11.2 Credit timing
+### 12.2 Free Spin counter semantics (OPEN-4)
 
-**Base Spin commit** (atomic):
+Three integers plus one optional active commit. Names are illustrative; the meanings are not.
 
-- `balanceAfter = balanceBefore - totalWager + baseSpinAwards`
-- `baseSpinAwards` includes paylines and extra awards on that Spin, **not** future Encounter Win
-- If Encounter triggers, Encounter record is created with `encounterWin = 0`, locked wager, `remainingFreeSpins = 15` (before Quest choice if any)
+| Field | Meaning |
+| --- | --- |
+| `remaining` | Free Spins **not yet started**. This is the player-facing **Free Spins Remaining**. |
+| `completed` | Free Spins whose outcomes have been **economically committed**. |
+| `awarded` | Total Free Spins granted this Encounter (15 at start, plus 15 per retrigger). Informational. |
+| `activeCommitId` | If presenting, the in-progress committed Free Spin. Not a second decrement source. |
 
-**Free Spin commit:**
+**Invariant:** a Free Spin is deducted from `remaining` **exactly once**, at the start of its `commitSpin`. Acknowledgement must not decrement. Retrigger must not decrement. Caper must not decrement.
 
-- Main GP unchanged
-- `encounterWin +=` this spin’s payline awards + extra awards + Sub-Encounter awards
-- Retrigger: add 15 to remaining per OPEN-4
-- Progress counters updated (Survivors), frozen at target once complete
+**Encounter initialisation (after triggering base Spin is settled):**
 
-**Encounter completion acknowledge:**
+- `awarded = 15`
+- `remaining = 15`
+- `completed = 0`
+- `encounterWin = 0`
+- `activeCommitId = null`
 
-- `balanceAfter = balanceBefore + encounterWin` (main GP; encounterWin already includes bounty if completed)
-- Clear Encounter record
+Player-facing at EncounterReady: **15 Free Spins Remaining**.
 
-### 11.3 Retrigger order (pending OPEN-4)
+**Starting a Free Spin (`commitSpin` intent `freeSpin`):**
 
-Two candidates; only one will be coded.
+1. Require `remaining > 0` and no conflicting un-committed work.
+2. `remaining -= 1`  ← the only consumption of this spin.
+3. Draw, evaluate static window, maybe Caper, maybe retrigger, maybe end Encounter.
+4. `completed += 1`.
+5. If retrigger on this static window: `remaining += 15` and `awarded += 15`.
+6. Persist. Do **not** subtract 1 again.
 
-**Candidate A (matches 8 → 23 if remaining already excludes the current spin):**
+**Literal retrigger example:**
 
-1. On commit, `remaining -= 1` (current spin consumed).
-2. Evaluate window.
-3. If scatter retrigger, `remaining += 15`.
+- Before this spin started, `remaining` was 9 (nine not yet started).
+- Commit begins: `remaining = 8`. This spin is now the active spin. Player-facing Remaining during resolution is **8**.
+- Retrigger resolves: `remaining = 8 + 15 = 23`.
+- There is no further decrement for this spin. After acknowledgement, EncounterReady shows **23 Remaining**.
 
-If the player saw `8` **during** the spin, that `8` must already mean “after this one, 8 left”, which is confusing UX.
+If consumption were repeated at the end, the player would see 22. That is forbidden.
 
-**Candidate B (matches 8 → 23 if remaining includes the current spin and retrigger happens before consume):**
+**Display rules (so the UI cannot invent a fourth counter):**
 
-1. Evaluate while counter still shows 8.
-2. If retrigger, `remaining += 15` → 23.
-3. Then `remaining -= 1` → 22 after the spin fully resolves.
+- **Remaining** = `remaining` (not yet started). During an active spin, that already excludes the spin in progress.
+- **In progress** = `activeCommitId !== null` (presentation only).
+- **Completed** = `completed`.
+- Never derive Remaining as `awarded - completed` after a retrigger without also accounting for the in-progress spin; use the stored `remaining` field as the source of truth.
 
-That makes the **example** (8 → 23) a mid-evaluation snapshot, not the post-spin display.
+**Encounter end:** after retrigger handling, if `remaining === 0`, the same commit credits Encounter Win to main GP. Presentation may still show the last Free Spin, Caper, Quest complete, and Encounter total. Acknowledgement then returns to `Ready`.
 
-**Do not implement until OPEN-4 is answered.** Tests will lock the chosen order.
+Caper does not change `remaining`, `completed`, or `awarded`.
 
-### 11.4 Caper and the Free Spin counter
+### 12.3 Caper inside one Free Spin commit
 
-Specified: Caper does not consume extra Free Spins; the current Free Spin stays active until Caper completes; original window is evaluated **before** Caper.
+All of this is one `evaluate` / one economic commit:
 
-State inside one Free Spin commit (engine-internal, all in one `evaluate` call):
+1. Consume `remaining` once (§12.2).
+2. Build window; maybe place Golden Egg (RNG).
+3. Evaluate static window (`freeSpinStatic`): ordinary paylines, Wish retrigger, Goose wilds, Golden Egg awards.
+4. If Encounter is active and Egg is on a Goose on Reel 5: for each traversal cell, if the Card is Goose or Wish skip; else clone window, substitute Goose, evaluate `caperTemporary`, record step, restore.
+5. Sum Caper step awards into this commit’s contribution to Encounter Win.
+6. Return static result + `caperSteps`.
 
-1. Consume / schedule remaining per OPEN-4.
-2. Build window, apply Egg if rolled.
-3. Evaluate static window (paylines, Wish retrigger, Goose wilds, Egg bonus policy).
-4. If Encounter + Egg on Goose: resolve Caper steps; add all Caper awards to this spin’s contribution.
-5. Return one commit containing static result + `caperSteps`.
+Traversal order:
 
-Presentation: play static result, then theatrical Caper, then continue. Counter does not tick during Caper.
+```
+R5r0, R5r1, R5r2, R4r0, R4r1, R4r2, R3r0, R3r1, R3r2,
+R2r0, R2r1, R2r2, R1r0, R1r1, R1r2
+```
 
-## 12. Persistence and audit
+(Reels numbered 1–5 left to right; rows 0 top.)
 
-### 12.1 Stores
+## 13. Persistence and audit
+
+### 13.1 Stores
 
 | Store | Key | Notes |
 | --- | --- | --- |
-| `adventurers` | `adventurerId` | Display name, createdAt, `gpBalance` |
-| `wagerSettings` | `(adventurerId, questId)` | Payline block, GP per line; default 1×1 on first entry |
-| `sessions` | `(adventurerId, questId)` | Phase, last commit, Encounter blob |
-| `ledger` | auto-increment | Append-only audit |
-| `deviceSettings` | singleton in `localStorage` | Music, sounds, dev flag |
+| `adventurers` | `adventurerId` | Display name, createdAt, `gpBalance` (authoritative) |
+| `wagerSettings` | `(adventurerId, questId)` | Default 1×1 on first entry |
+| `sessions` | `(adventurerId, questId)` | Independent; both Quests may be non-Ready |
+| `ledger` | auto-increment | Append-only |
+| `deviceSettings` | `localStorage` | Music, sounds, dev flag |
 
-`adventurerId` is a UUID. The typed name is not an identity.
+Exclusive lock per Adventurer so a second tab cannot `commitSpin`.
 
-Exclusive lock: `navigator.locks` (where available) plus a heartbeat in IndexedDB so a second tab cannot `commitSpin` for the same Adventurer.
+### 13.2 Ledger kinds
 
-### 12.2 Spin audit record
+`base_spin` | `free_spin` | `encounter_credit` | `moneylender` | `developer_adjust`
 
-Every committed Spin (base or free) appends at least:
+`encounter_credit` may be written in the same atomic persist as the last `free_spin`. It is still a distinct kind so Moneylender and Encounter completion cannot be confused.
 
-- `ledgerId`, `adventurerId`, `timestamp`
-- `engineVersion`, `questId`, `questVersion`
-- `kind`: `base_spin` | `free_spin` | `encounter_credit` | `moneylender` | `developer_adjust`
-- `balanceBefore`, `balanceAfter` (main GP; for free_spin these are equal)
-- `activePaylineBlock`, `gpPerLine`, `totalWager` (0 for free_spin)
-- `rng`: `{ implementationId, seed?: string, drawLog or drawCount }`
-- `reelStops: number[]`
-- `window: CardId[][]`
-- `modifiers: ModifierPlacement[]`
-- `paylineResults: { paylineId, direction, interpretation, award }[]`
-- `spinAward` (this commit’s award; for free_spin this is Encounter increment)
-- `encounterTrigger?: { freeSpinsAwarded }`
-- `encounter?: { remaining, progress snapshot, subEncounter summary }`
-- `outcomeRef` / `commitId`
+A Spin row includes at least: Adventurer, timestamp, engine version, Quest id/version, balances, wager, RNG metadata, stops, window, modifiers, payline interpretations, spin award, Encounter trigger flag, Encounter snapshot (remaining / completed / awarded / encounterWin), `commitId`.
 
-Moneylender: `kind: moneylender`, `amount: 1000`, **never** `kind: base_spin`. Developer GP changes: `developer_adjust`.
+Keep old `QuestConfig` versions in source, keyed by `questVersion`.
 
-Historical meaning: **keep old `QuestConfig` versions in source** (`quests/orc-attack/v1.ts` …). An audit row’s `questVersion` must still load a reader for tools. Prototype may only ship v1, but the registry is version-keyed from the start.
+### 13.3 Encounter blob
 
-### 12.3 Encounter blob
+`encounterId`, triggering `commitId`, locked wager, `remaining` / `completed` / `awarded`, `encounterWin`, phase, `moduleState`, current committed play DTO if presenting.
 
-Enough to resume:
+Player never sees the ledger.
 
-- `encounterId`, triggering `commitId`
-- locked wager
-- `remainingFreeSpins`, `spinsPlayed`
-- `encounterWin`
-- `phase`
-- `moduleState: Record<PolicyId, JsonValue>` (Survivor target/tally, etc.)
-- `pendingCommit` if presenting
-
-Player never sees the ledger. Developer inspect may.
-
-## 13. RNG
+## 14. RNG
 
 ```typescript
 interface Rng {
-  nextInt(maxExclusive: number): number; // unbiased, 0 .. maxExclusive-1
+  nextInt(maxExclusive: number): number;
 }
 ```
 
 Game code never calls `Math.random` or `crypto` directly.
 
-**Production prototype:** `WebCryptoRng` using rejection sampling (no modulo bias). Not certified.
+Production prototype: `WebCryptoRng` with rejection sampling. Not certified.
 
-**Test / Developer / sim:** `SeededRng` (PCG32). Same `Rng` type.
+Test / Developer / sim: `SeededRng`.
 
-**Draw sequence (part of engine version):**
+**Draw sequence (part of engine version):** Reel 1 stop … Reel N stop, then each `ModifierPolicy` in registry order. Caper: **zero** draws.
 
-1. Reel 1 stop … Reel N stop
-2. Each `ModifierPolicy` in registry order
-3. Sub-Encounters that require RNG (Caper: **zero** draws)
+Stored stops and Modifier placements are the reconstruction source of truth.
 
-Reconstruction prefers **stored stops and Modifier placements** as source of truth. Seed plus draw count is auxiliary. RNG implementation changes must not invalidate stored outcomes.
+## 15. Developer Mode and headless simulator
 
-## 14. Developer Mode and headless simulator
+Developer commands go through `GameService` into the real engine.
 
-### 14.1 Developer Mode
+Commands: force stops/window, force Encounter, force Modifier, force Golden-Egg Goose, set Encounter counters, set GP (`developer_adjust`), inspect, reset Adventurer/Quest.
 
-Operates **only** by sending `DeveloperCommand` through `GameService`, which sets one-shot overrides on the next `evaluate` or patches persisted state. No duplicate math.
+Inspect is not a player statistics page.
 
-Commands:
-
-| Command | Effect |
-| --- | --- |
-| `forceStops` | Exact reel stop indices (hence exact Cards) |
-| `forceWindow` | Exact visible Cards (tests window-level rules without strip math) |
-| `forceEncounter` | Next evaluate treats scatter trigger as true (still builds a real window unless combined with force) |
-| `forceModifier` | e.g. Golden Egg row on Reel 5 |
-| `forceGoldenEggGoose` | Window construction that satisfies Caper trigger |
-| `setEncounterState` | Remaining, Survivor tally/target, etc. |
-| `setGp` | Ledger adjust, audit `developer_adjust` |
-| `inspect` | Last outcome, evaluations, phase, RNG metadata |
-| `resetAdventurer` / `resetQuest` | Clears session, optional ledger |
-
-Inspect is a panel: phase, window, interpretations, awards, Encounter meters. Not a player statistics page.
-
-### 14.2 Headless simulation
+### Simulator
 
 `npm run sim -- --quest orc-attack --spins 10000000 --seed 1 --payline-block 20 --gp-per-line 1`
 
-Uses in-memory service or direct `evaluate` loop (prefer **direct engine loop** for speed, plus a slower “service path” check at small N to prove they match).
+Prefer a direct engine loop for speed, plus a small-N check that the service path matches.
 
-Minimum report:
+Report at least: observed RTP, hit frequency, net-positive spin frequency, Encounter frequency, retrigger frequency, average Encounter length, paytable/Card contribution, Quest completion rates, Caper frequency, Caper EV, award distribution, variance indicators, maximum observed award. Run **every payline block**.
 
-- observed RTP (awarded/wagered) with spin count
-- hit frequency (spinAward > 0)
-- net-positive spin frequency
-- Encounter frequency, retrigger frequency
-- average Encounter length
-- paytable / Card contribution
-- Quest completion rates by target (ORC)
-- Caper frequency and Caper EV (GOOSE)
-- award histogram, variance/volatility indicators
-- maximum observed award
+GOOSE WISH paytable and Egg multiplier are inputs to this loop, not engine forks.
 
-Also run **per payline block** to catch OPEN issues in §2.1.
+Theoretical RTP: enumerate when the stop space allows; otherwise Monte Carlo with honest intervals.
 
-Theoretical RTP: for strips this small, a full-cycle enumeration of stop tuples may be feasible for ORC ATTACK without Egg. GOOSE WISH Egg is an extra Bernoulli per spin — enumerate stops × Egg off/on × Egg row. Use enumeration when the state space allows; otherwise Monte Carlo with published confidence language. Do not pretend Monte Carlo is exact theoretical RTP.
+## 16. Testing strategy
 
-## 15. Testing strategy
+| Layer | What |
+| --- | --- |
+| RNG, wager | Unbiased range; refuse oversize; no silent reduce |
+| Paylines | L→R, R→L, shared Cards, highest interpretation only |
+| Wild | Non-substitution of Encounter Card; assisted multiplier; natural Wild |
+| Scatter | 1–2 nothing; 3+ trigger; 4–5 no extra |
+| Counters | Retrigger 8 + 15 = 23; no double consume; ack does not decrement |
+| Settlement | GP changes on commit; ack twice does not pay twice; restore does not pay twice |
+| Policies | Survivor freeze; bounty on Encounter **credit commit**; Caper skip/order; Caper forbids scatter/Egg/RNG/wager/consume |
+| Golden Egg | Per qualifying L→R 5-oak; no R→L; none on Caper steps; multiplier from config |
+| Presentation plan | Caper step count = non-Goose non-Wish cells |
+| Sim vs engine | Seeded totals match |
 
-| Layer | What | How |
-| --- | --- | --- |
-| RNG | Unbiased range, seed replay | Unit |
-| Wager | Blocks, totals, refuse oversize, no silent reduce | Unit |
-| Paylines | L→R, R→L, shared Cards, highest interpretation only, 5-oak not 3+4+5 | Table-driven fixtures |
-| Wild | Non-substitution of Encounter Card, 2× assisted, non-stacking, natural Wild | Fixtures |
-| Scatter | 1–2 nothing, 3+ trigger, 4–5 no extra, Encounter retrigger | Fixtures |
-| State machine | Every legal edge; every illegal edge throws | Transition tables |
-| Atomicity | Double `commitSpin` same `requestId`; acknowledge twice; restore mid-presentation | Game-service tests with fake IDB |
-| Policies | Survivor freeze at target; bounty = multiplier × triggering total wager; Caper skip Goose/Wish; Caper no new wager/RNG; traversal order | Quest tests |
-| Presentation plan | Caper step count = non-Goose non-Wish cells; order R5→R1 | Unit, no Phaser |
-| Sim vs engine | 10k spins, seed X, engine-loop totals === service-loop totals | Integration |
-| Phaser | Manual / light smoke only | Not used to prove math |
+No second Caper implementation in tests. Tests call `evaluate`. Phaser is not a math oracle.
 
-No duplicated Quest logic in tests that reimplements Caper. Tests call `evaluate`.
+## 17. How ORC ATTACK plugs in
 
-## 16. How ORC ATTACK plugs in
-
-**Config:** 5×3, 20 lines, L→R only, blocks 1/5/10/20, Cards as specified, starting paytable as specified, Survivor Wild with `assistedMultiplier: 2`, Hiding Place scatter 3+ → 15 Free Spins, retrigger +15, no scatter pay.
+**Config:** 5×3, 20-line map §11.1, L→R, blocks 1/5/10/20, specified Cards and **starting** paytable, Survivor `assistedMultiplier` starting at 2, Hiding Place scatter 3+ → 15 Free Spins, retrigger +15, no scatter pay.
 
 **Policies:**
 
-1. **`SurvivorReelSetPolicy`** — `select` returns `encounter` reel-set while Encounter active (higher Survivor frequency, same scatter frequency — scatter counts on the Encounter strips must be tuned to match base scatter rate).
-2. **`SurvivorQuestEncounterPolicy`** — on start, prompt `{ find_15, find_30, find_50 }` with bounty previews (`multiplier * lockedTotalWager`). Choice stored once. Each Free Spin: `survivorsFound += countVisible(Survivor)`; freeze at target; `completed` flag. On Encounter end: if completed, extra award `multiplier * lockedTotalWager`. Retrigger does not re-prompt.
+1. `SurvivorReelSetPolicy` — Encounter reel-set with more Survivors; Hiding Place rate tuned to remain unchanged.
+2. `SurvivorQuestEncounterPolicy` — choose 15/30/50 once; visible Survivors add to tally; freeze at target; bounty = configurable multiplier × locked **total triggering wager**, applied on the Encounter **credit commit**, not when the tally first hits the target, not on `acknowledge`. Retrigger does not re-prompt.
 
-No engine branch on “ORC ATTACK”. Wild 2× is generic `WildConfig`.
+## 18. How GOOSE WISH plugs in
 
-**Client:** generic reels + parchment paytable + Quest choice overlay + Survivor/Free Spin meters. No Caper theatre.
-
-## 17. How GOOSE WISH plugs in
-
-**Config:** 5×3, 10 lines, L→R **and** R→L, blocks 1/5/10, Goose Wild with `assistedMultiplier: 1`, Wish scatter as Hiding Place analogue, **same reel-set in Encounter** (Goose and Wish frequencies unchanged). Paytable: **blocked on OPEN-1**.
+**Config:** 5×3, first 10 lines of §11.1, L→R and R→L, blocks 1/5/10, Goose `assistedMultiplier` 1, Wish scatter analogue, **same reel-set** in Encounter. Paytable: starting analysis table in config honouring OPEN-1 hierarchy; then simulator-tuned. Golden Egg: probability and `qualifyingPaylineMultiplier` in config (starting 10% and 2×).
 
 **Policies:**
 
-1. **`GoldenEggModifierPolicy`** — after window built, with probability `p` (starting analysis 10%, stored as integer parts-per-10,000), place one Modifier on Reel 5, row uniform in `{0,1,2}`. Independent of Card identity. Max one per spin. Same p in base and Encounter.
-2. **`GoldenEggBonusPolicy`** — extra awards per OPEN-2 and OPEN-3.
-3. **`GooseCaperSubEncounterPolicy`** — trigger only if Encounter active **and** Egg attached to Goose on Reel 5. Resolve traversal:
+1. `GoldenEggModifierPolicy` — at most one Egg, Reel 5, uniform row, independent of Card identity, same rate base and Encounter.
+2. `GoldenEggBonusPolicy` — static windows only; per qualifying L→R five-Card payline; multiplier from config.
+3. `GooseCaperSubEncounterPolicy` — Encounter + Egg on Goose on Reel 5; traversal as specified; `caperTemporary` evaluations only.
 
-```
-R5r0, R5r1, R5r2, R4r0 … R1r2
-```
+**Client:** theatre plays committed `caperSteps`. Must not skip steps for performance.
 
-For each cell: if Card is Goose or Wish, skip; else clone window, set cell to Goose, evaluate **active** paylines **both** directions, record awards, restore. Egg does not travel. Temporary Geese do not inherit Egg. No recursive Caper. No wager, no extra RNG, no Free Spin decrement, no Wish trigger, no new Egg.
+## 19. Remote migration — what would hurt
 
-Original static evaluation is already in the parent Free Spin result **before** `resolve`.
+Forbidden in the client: sampling stops in Phaser; re-evaluating Caper; using secret strips to choose a land; extra local-only methods; crediting GP from paytable lookups in React; `Math.random` in Quest files; treating the display name as identity; treating IndexedDB as a trusted wallet.
 
-**Client:** `goose-wish` theatre plays `caperSteps` in order with visible transform → win cycle → restore. Must not skip steps for performance.
+Acceptable later work: accounts, engine on Node, secret config withheld, server sessions, stripping Developer Mode and Moneylender.
 
-## 18. Remote authoritative migration — what would hurt
+Do not make `acknowledge` a server “collect win” call that is the actual credit. If a future protocol has a collect message, it is presentation-complete, not a cashier.
 
-The design above is meant to make replacement of Local Game Service a transport change. The following would still hurt, and are therefore forbidden in the client:
+## 20. Regulated gambling
 
-1. Sampling stops in Phaser “for animation” then sending them to the service.
-2. Re-evaluating Caper in the client because the DTO was considered too large.
-3. Reading secret strips in the shell to render a physical-reel illusion that **determines** the land.
-4. Extra local-only service methods.
-5. Crediting GP in React from paytable lookups.
-6. `Math.random` in any Quest file.
-7. Storing Adventurer identity as the display name.
-8. Treating IndexedDB as trusted in comments or UI (“your Gold is safe”).
-
-Remaining genuine migration work (acceptable):
-
-- Authentication and server-side Adventurer accounts
-- Hosting the engine on Node
-- Moving secret config out of the bundle
-- Replacing IndexedDB with server sessions (client keeps a cache only)
-- Network failure UX around `commitSpin` / `acknowledge` (idempotency is the preparation)
-- Stripping Developer Mode and Moneylender
-
-## 19. Regulated gambling — what would be problematic
-
-Say this plainly: **this prototype cannot become regulated software by polishing the UI.** Architecture can avoid painting the project into a corner; it cannot certify it.
-
-Issues that remain even with a clean engine:
-
-| Topic | Prototype | Regulation |
-| --- | --- | --- |
-| RNG | `crypto.getRandomValues` in the browser | Certified hardware/software RNG, typically server-side, with submission artefacts |
-| Authority | Client can be patched to award GP | Server authority, signed outcomes, no client-trusted ledger |
-| Mathematics | Tunable in shipped JS | Frozen, submitted math files, change control, versioned hashes |
-| RTP | “Approximately 90%”, Moneylender | Jurisdictional min RTP, no operator credit masquerading as play, published rules |
-| Identity | Typed name | KYC, account, responsible-gambling tools |
-| Audit | IndexedDB, player-inaccessible but user-writable | Tamper-evident central journal, retention law |
-| Developer Mode | Force wins | Must not exist in production builds |
-| Moneylender | +1,000 GP | Would be a promotion/credit with its own rules — or forbidden |
-| Artwork / IP | Generic fantasy | Fine if it stays generic; still not a gambling licence |
-| Recoverability | Best-effort tab locks | Formal incomplete-game procedures |
-| Fairness messaging | Must not claim certification | The specification already forbids certification claims — keep that in the README and UI |
-| Testing | Our Vitest + sim | Independent test house, source review, statistical tests they specify |
-| Near-miss / speed | Fast Resolve deferred | Some jurisdictions regulate autoplay, speed, and misleading presentation |
-
-If the project later aims at a licence, the **engine purity and Game Service contract** are the parts worth keeping. The Shell, Moneylender, local identity, and Developer Mode are not.
+This prototype cannot become regulated software by polishing the UI. Keep engine purity, the Game Service contract, and commit-time settlement. Client RNG, typed-name identity, Moneylender, Developer Mode, and a user-writable ledger are disqualifying in a real-money setting. Do not claim certification.
 
 ---
 
@@ -976,83 +896,74 @@ If the project later aims at a licence, the **engine purity and Game Service con
 
 ## A. Architecture summary
 
-A React fantasy shell and an isolated Phaser presentation host consume an async `GameService`. A Local Game Service persists Adventurers, audit, and sessions, and calls a **pure TypeScript engine**. Quests contribute versioned config plus small mechanic policies. The engine never switches on Quest ID. Outcomes, including Caper steps, are committed before any animation. Public config (rules the player may see) is separated from secret config (strips and generation probabilities) so a later server can withhold the latter.
+A React fantasy shell and an isolated Phaser host consume an async `GameService`. A Local Game Service persists Adventurers, audit, and **per-Quest** sessions, and calls a pure TypeScript engine. Quests contribute versioned config plus policies. Outcomes, including Caper steps, are economically committed before animation. `acknowledge()` only ends presentation. Public vs secret config is split for a later server.
 
 ## B. Recommended stack
 
-TypeScript 6 strict · Vite 8 · React 19 · React Router 7 · Phaser 4 (isolated, swappable) · Vitest · Node simulation CLI · IndexedDB · Zod · ESLint import boundaries · Web Crypto RNG + seeded test RNG · CSS modules/tokens.
+TypeScript 6 strict · Vite 8 · React 19 · React Router 7 · Phaser 4 (isolated) · Vitest · Node simulation CLI · IndexedDB · Zod · ESLint import boundaries · Web Crypto RNG + seeded test RNG · CSS modules/tokens.
+
+Use current supported stable patch/minor versions at implementation time.
 
 ## C. Proposed project tree
 
-See §7.
+See §8.
 
 ## D. Key interfaces / data structures
 
 - `Gp` branded integer
-- `QuestConfig` / `PublicQuestConfig` / `SecretQuestConfig`
-- `QuestDefinition` + policy interfaces (§9.5)
-- `GameService` contract (§8.2)
-- `Outcome` + `PresentationPlan` + `EncounterState`
-- `Rng`
-- Ledger records (§12.2)
+- `QuestConfig` / public vs secret split / paytable as data / `GoldenEggModifierConfig.qualifyingPaylineMultiplier`
+- `QuestDefinition` + policies
+- `EvaluationMode` (`baseStatic` | `freeSpinStatic` | `caperTemporary`)
+- `GameService` with commit-time settlement
+- `remaining` / `completed` / `awarded` Free Spin counters
+- `Outcome` + `PresentationPlan` + ledger kinds
 
 ## E. State-machine design
 
-Per Adventurer × Quest: `Ready` → commit → present → (optional Encounter choice) → `EncounterReady` ⇄ Free Spin present → Encounter credit → `Ready`. Wager edits only in `Ready`. Suspend only from Encounter wait states. See §11.
+Per Adventurer × Quest, independently suspendable. Money on `commitSpin`. `acknowledge` only advances presentation phase. Retrigger: displayed Remaining + 15, no double consume. Encounter credit on the commit that leaves `remaining === 0`. See §12.
 
 ## F. Testing / simulation design
 
-Engine fixtures and state-transition tables first. Policy tests for Survivor Quest and Caper. Idempotent persistence tests. Headless sim for RTP, hit rate, Encounter/Caper metrics, **all payline blocks**. Enumeration for theoretical RTP when the stop space allows. Phaser is not a math oracle.
+Engine fixtures, counter tests for 8+15=23, settlement tests that ack cannot pay, Egg per-line and Caper-suppression tests, hierarchy validation for GOOSE WISH paytables, sim across all payline blocks. Phaser is not a math oracle.
 
 ## G. Identified risks / problems
 
-See Part I (OPEN-1…12, tensions, pain points) and §§18–19.
-
-Highest blocking items for a complete prototype: **GOOSE WISH paytable**, **Egg bonus amount and Caper interaction**, **retrigger counter example**, **explicit payline coordinates**.
-
-Highest architectural risks: client-side re-evaluation of Caper; secret strips leaking into presentation; tab double-spend; Quest ID conditionals creeping into the engine during vibe-coding.
+§2 tensions (Egg RTP by lines) remain as mathematics work. §5 implementation hazards remain. No blocking product-rule gaps remain for the two Quests’ mechanics.
 
 ## H. Numbered implementation plan
 
-Do not start this until Design approval. Each phase ends with tests green. Mathematics tuning is a later Operate loop, not a reason to skip the engine.
+Do not start until implementation is explicitly approved.
 
-1. **Repository skeleton** — TypeScript project, strict flags, Vitest, ESLint boundaries, folder layout, README architecture section, copy accepted ADRs to Accepted.
-2. **Shared types** — `Gp`, IDs, wager helpers, error types, integer assertions.
-3. **RNG** — interface, WebCrypto, Seeded, unbiased `nextInt` tests.
-4. **Strip window + payline evaluator** — generic layout, both directions, highest interpretation, Wild config including assisted multiplier. Fixtures using dummy Cards.
-5. **Scatter + Encounter state types** — trigger/retrigger counters with the **approved** OPEN-4 order; no Quest features yet.
-6. **Session state machine** — table tests; no UI.
-7. **PresentationPlan builder** — generic commands; skippable list; unit tests.
-8. **GameService contract + in-memory Local Game Service** — commit/acknowledge/idempotency/insufficient GP/wager lock. No IndexedDB yet.
-9. **IndexedDB repositories + Adventurer Gate data** — starting 2,000 GP, Moneylender +1,000 as distinct ledger type, per-Quest wager defaults, tab lock.
-10. **Quest registry + ORC ATTACK config** — 20-line map as approved; starting paytable; two reel-sets (base/Encounter).
-11. **Survivor Quest policy** — choice, tally, freeze, bounty scaling, retrigger without re-choice. Engine tests with forced windows.
-12. **React Fantasy Shell** — Gate, Questboard, GP purse, Rules overlay, Settings (music/sounds device-level), no stats pages.
-13. **Phaser host + generic reel presentation** — land on committed window; sequential payline highlights; loss = silence + return to Ready.
-14. **Wire ORC ATTACK playable** — base + Encounter + suspend/resume + interruption replay. Placeholder art/audio acceptable.
-15. **GOOSE WISH config** — only after OPEN-1…3 answers; 10 lines bidirectional; Egg modifier policy; Egg bonus policy.
-16. **Caper policy** — committed steps, skip rules, accumulation into Encounter Win. Golden-file of a known window’s step awards.
-17. **Caper theatre playback** — must follow committed steps; restore-safe.
-18. **Developer Mode panel** — all listed commands through the service; inspect evaluations.
-19. **Headless sim CLI** — metrics in §14.2; compare engine loop vs service loop at 10k spins.
-20. **Strip construction and tuning** — Operate/Evaluate: target ~90% RTP, volatility bands, base vs Encounter RTP split, hit frequency at max lines, RTP by payline block. Document results in `docs/math/`. **Do not** “fix” RTP by putting Quest conditionals in the engine.
-21. **Polish pass** — fantasy shell visuals, audio cues, paytable parchment, mobile layout without lockouts. Still not certification.
+1. Repository skeleton, current stable patch/minors of the approved stack, Vitest, import boundaries.
+2. Shared types (`Gp`, IDs, wager).
+3. RNG.
+4. Strip window + generic payline/wild evaluator.
+5. Scatter + Free Spin counters with §12.2 semantics.
+6. Session state machine, including per-Quest suspend.
+7. Presentation-plan builder.
+8. In-memory `GameService`: commit-time settlement, ack presentation-only, idempotency, insufficient GP.
+9. IndexedDB, Adventurers, 2,000 GP, Moneylender ledger kind, tab lock.
+10. Quest registry + ORC ATTACK config (approved 20-line map, starting paytable).
+11. Survivor Quest policy (bounty on Encounter credit commit).
+12. React Fantasy Shell.
+13. Phaser generic reels; lagged purse display.
+14. ORC ATTACK playable, suspend/resume, interruption replay without re-credit.
+15. GOOSE WISH config: hierarchy-valid **starting analysis** paytable as data; Egg modifier + 2× extra-award policy; bidirectional 10-line map.
+16. Caper policy + golden-file step awards (`caperTemporary`).
+17. Caper theatre playback.
+18. Developer Mode through the service.
+19. Headless sim CLI.
+20. Operate: tune strips, GOOSE WISH paytable, Egg rate/multiplier, Survivor Encounter frequency, Quest bounty multipliers. Version the Quest config. Do not fork the engine.
+21. Visual/audio polish. Still not certification.
 
-**Out of initial prototype:** Fast Resolve control (architecture supports skip; do not add the button unless it falls out naturally), remote Game Service, authentication, progressive unlocks, player statistics.
+**Out of initial prototype:** Fast Resolve button, remote Game Service, authentication, unlocks, player statistics.
 
 ---
 
-## Approval checklist
+## Design Review status
 
-Please answer explicitly:
+Architecture, stack, OPEN-1 through OPEN-5, OPEN-10, OPEN-12, Caper evaluation limits, and commit-versus-acknowledge are incorporated above.
 
-- [ ] Accept Part II architecture and stack, or name replacements.
-- [ ] Accept twenty-line map in §10.1, or supply another.
-- [ ] OPEN-1 GOOSE WISH paytable starting values.
-- [ ] OPEN-2 Egg bonus amount and per-line vs per-spin.
-- [ ] OPEN-3 Egg bonus during Caper yes/no.
-- [ ] OPEN-4 Retrigger remaining arithmetic.
-- [ ] OPEN-5 Multiple suspended Encounters.
-- [ ] OPEN-12 Triggering Spin credits main GP, Encounter Win starts at 0.
+**Implementation has not begun.**
 
-Until those are answered, implementation should not begin. If you approve a subset (for example architecture + ORC ATTACK only), say so — GOOSE WISH can wait on its math pack without blocking the engine or ORC ATTACK.
+Approve this Design Review explicitly before coding.

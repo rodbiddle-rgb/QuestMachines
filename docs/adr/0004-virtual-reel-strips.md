@@ -1,6 +1,6 @@
 # ADR 0004 — Virtual reel strips and integer awards
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-08-19
 
 ## Context

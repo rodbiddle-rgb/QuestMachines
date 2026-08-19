@@ -1,6 +1,6 @@
 # ADR 0001 — Four-layer authority split
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-08-19
 
 ## Context

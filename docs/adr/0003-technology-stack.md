@@ -1,6 +1,6 @@
 # ADR 0003 — Technology stack
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-08-19
 
 ## Context
@@ -24,8 +24,11 @@ Summary:
 - Zod for Quest config validation
 - No state-management framework, no CSS-utility framework required
 
+Do **not** treat minor/patch numbers mentioned in design prose as pins. At implementation time, take the current supported stable patch/minor of TypeScript 6, React 19, Vite 8, and Phaser 4.
+
 ## Consequences
 
 - Phaser can be replaced without touching rules.
 - Vite/Node share the engine via TypeScript path aliases, not a premature multi-package monorepo.
 - Config errors fail at load, not mid-spin.
+- Dependency upgrades within those major lines do not require a design rewrite.

@@ -1,6 +1,6 @@
 # ADR 0005 — Mechanic policies instead of Quest conditionals
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-08-19
 
 ## Context
