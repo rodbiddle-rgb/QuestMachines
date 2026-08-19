@@ -99,7 +99,7 @@ describe('GameService settlement', () => {
       commitId: orcSpin.commitId,
     });
     const orc = await service.enterQuest(adventurer.id, 'orc-attack');
-    expect(orc.phase === 'awaitingEncounterChoice' || orc.phase === 'encounterReady').toBe(true);
+    expect(orc.phase).toBe('awaitingEncounterChoice');
 
     await service.setWager(adventurer.id, 'goose-wish', { paylineBlock: 1, gpPerLine: gp(1) });
     await service.applyDeveloperCommand(adventurer.id, 'goose-wish', { type: 'forceEncounter' });
@@ -117,6 +117,7 @@ describe('GameService settlement', () => {
     });
     const goose = await service.enterQuest(adventurer.id, 'goose-wish');
     const orcAgain = await service.enterQuest(adventurer.id, 'orc-attack');
+    expect(goose.phase).toBe('awaitingEncounterStart');
     expect(goose.encounter).not.toBeNull();
     expect(orcAgain.encounter).not.toBeNull();
     expect(goose.questId).toBe('goose-wish');

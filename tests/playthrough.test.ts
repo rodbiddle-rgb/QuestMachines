@@ -25,6 +25,9 @@ describe('playthroughs through GameService', () => {
     await service.acknowledge({ adventurerId: adventurer.id, questId: 'orc-attack', commitId: spin.commitId });
     const choosing = await service.enterQuest(adventurer.id, 'orc-attack');
     expect(choosing.phase).toBe('awaitingEncounterChoice');
+    await expect(service.beginEncounterPlay(adventurer.id, 'orc-attack')).rejects.toThrow(
+      /Encounter play cannot begin yet/,
+    );
     const ready = await service.chooseEncounterOption({
       adventurerId: adventurer.id,
       questId: 'orc-attack',
