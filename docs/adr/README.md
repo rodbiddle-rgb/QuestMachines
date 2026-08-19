@@ -10,7 +10,7 @@ Status values:
 
 The Design Review overview lives in [`../DESIGN.md`](../DESIGN.md). Individual ADRs below capture decisions that should not be rediscovered from the code.
 
-Implementation has not begun. Accepted ADRs do not authorise coding.
+Accepted ADRs describe the implemented architecture. They do not freeze mathematics tuning values.
 
 | ADR | Title | Status |
 | --- | --- | --- |

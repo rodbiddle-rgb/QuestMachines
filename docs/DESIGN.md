@@ -1,12 +1,12 @@
 # QuestMachines — Design Review
 
-**Status:** Design Review. Architecture and stack are approved, subject to the decisions in this revision. **Do not implement until implementation is explicitly approved.**
+**Status:** Design approved. Prototype implementation is in the repository. Mathematics remain provisional (see `docs/math/initial-simulation.md`).
 
 **Scope:** Architecture, interfaces, state machines, testing, and an ordered implementation plan for a browser-first fantasy spinning-reel platform. The first prototype must run two deliberately different Quests — **ORC ATTACK** and **GOOSE WISH** — on one generic engine.
 
 This document uses Australian/British English. Project terms (Card, Encounter, Gold Piece / GP, Modifier, Sub-Encounter) are used as specified.
 
-**Implementation has not begun.** This revision updates design documents only.
+**Implementation of the application has begun; this document remains the approved design.**
 
 ---
 
@@ -964,6 +964,6 @@ Do not start until implementation is explicitly approved.
 
 Architecture, stack, OPEN-1 through OPEN-5, OPEN-10, OPEN-12, Caper evaluation limits, and commit-versus-acknowledge are incorporated above.
 
-**Implementation has not begun.**
+**Prototype implementation is present.** Further Operate-phase math tuning is outstanding.
 
 Approve this Design Review explicitly before coding.
