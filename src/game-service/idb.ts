@@ -1,5 +1,6 @@
 import type { AdventurerId, QuestId } from '../shared/ids.ts';
 import type { AdventurerSummary, CommittedPlay, DeviceSettings, QuestSessionView, WagerSettings } from '../shared/types.ts';
+import { DEFAULT_DEVICE_SETTINGS } from '../shared/types.ts';
 import type { LedgerRecord, Persistence } from './persistence.ts';
 import type { DebugOverrides } from '../shared/types.ts';
 
@@ -108,7 +109,7 @@ export class IdbPersistence implements Persistence {
 
   async getDeviceSettings(): Promise<DeviceSettings> {
     return (
-      (await this.getKv<DeviceSettings>('device')) ?? { music: true, sounds: true, developerMode: false }
+      (await this.getKv<DeviceSettings>('device')) ?? { ...DEFAULT_DEVICE_SETTINGS }
     );
   }
 

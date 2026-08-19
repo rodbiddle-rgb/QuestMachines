@@ -2,25 +2,16 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { useNavigate, useParams } from 'react-router';
 import type { GameService } from '../../game-service/contract.ts';
 import { newId } from '../../shared/ids.ts';
-import type {
-  CommittedPlay,
-  PresentationCommand,
-  PublicQuestConfig,
-  QuestSessionView,
-} from '../../shared/types.ts';
+import type { CommittedPlay, PublicQuestConfig, QuestSessionView } from '../../shared/types.ts';
 import { gp } from '../../shared/gp.ts';
 import { audio } from '../audio.ts';
 import { ReelHost, type ReelApi } from '../quest-host/ReelHost.tsx';
+import { runCommittedPresentation } from '../quest-host/playback.ts';
+import { presentCommand } from '../quest-host/present.ts';
 import { DevPanel } from '../developer/DevPanel.tsx';
 import { MoneylenderOverlay } from './MoneylenderOverlay.tsx';
 import { RulesOverlay } from './RulesOverlay.tsx';
 import { SettingsOverlay } from './SettingsOverlay.tsx';
-
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => {
-    window.setTimeout(resolve, ms);
-  });
-}
 
 export function QuestPage({ service }: { service: GameService }): ReactNode {
   const { questId } = useParams();
@@ -36,7 +27,11 @@ export function QuestPage({ service }: { service: GameService }): ReactNode {
   const [lender, setLender] = useState(false);
   const [dev, setDev] = useState(false);
   const apiRef = useRef<ReelApi | null>(null);
-  const playingRef = useRef(false);
+  const inFlightCommitRef = useRef<string | null>(null);
+
+  const onHostReady = useCallback((api: ReelApi) => {
+    apiRef.current = api;
+  }, []);
 
   const reload = useCallback(async (): Promise<QuestSessionView | null> => {
     if (!questId) {
@@ -63,30 +58,50 @@ export function QuestPage({ service }: { service: GameService }): ReactNode {
 
   const playPlan = useCallback(
     async (play: CommittedPlay): Promise<void> => {
-      if (playingRef.current) {
+      if (inFlightCommitRef.current === play.commitId) {
         return;
       }
-      playingRef.current = true;
+      inFlightCommitRef.current = play.commitId;
       setBusy(true);
       setDisplayedGp(play.balanceBefore);
-      const api = apiRef.current;
       try {
-        for (const command of play.presentationPlan) {
-          await present(command, api, setBanner, play.outcome.window, play.outcome.modifiers);
-        }
-        setDisplayedGp(play.balanceAfter);
-        const next = await service.acknowledge({
-          adventurerId,
-          questId: play.questId,
-          commitId: play.commitId,
+        await runCommittedPresentation({
+          play,
+          getApi: () => apiRef.current,
+          presentCommand: async (command, api) => {
+            await presentCommand(command, api, setBanner, play.outcome.window, play.outcome.modifiers);
+          },
+          acknowledge: async (commitId) => {
+            const next = await service.acknowledge({
+              adventurerId,
+              questId: play.questId,
+              commitId,
+            });
+            setSession(next);
+            setDisplayedGp(next.gpBalance);
+            if (next.phase === 'ready' || next.phase === 'encounterReady') {
+              setBanner('');
+            }
+          },
         });
-        setSession(next);
-        setDisplayedGp(next.gpBalance);
-        if (next.phase === 'ready' || next.phase === 'encounterReady') {
-          setBanner('');
+        setDisplayedGp(play.balanceAfter);
+      } catch {
+        setBanner('The telling stumbled. The purse already settled at commit.');
+        try {
+          const next = await service.acknowledge({
+            adventurerId,
+            questId: play.questId,
+            commitId: play.commitId,
+          });
+          setSession(next);
+          setDisplayedGp(next.gpBalance);
+        } catch {
+          // Refresh still recovers a pending commit.
         }
       } finally {
-        playingRef.current = false;
+        if (inFlightCommitRef.current === play.commitId) {
+          inFlightCommitRef.current = null;
+        }
         setBusy(false);
       }
     },
@@ -94,7 +109,7 @@ export function QuestPage({ service }: { service: GameService }): ReactNode {
   );
 
   useEffect(() => {
-    if (session?.phase === 'presenting' && session.pendingCommit && !playingRef.current) {
+    if (session?.phase === 'presenting' && session.pendingCommit && inFlightCommitRef.current !== session.pendingCommit.commitId) {
       void playPlan(session.pendingCommit);
     }
   }, [playPlan, session]);
@@ -103,8 +118,10 @@ export function QuestPage({ service }: { service: GameService }): ReactNode {
     if (!session || !questId) {
       return;
     }
-    await audio.resume();
-    audio.beep('spin');
+    if (audio.sounds) {
+      await audio.resume();
+      audio.beep('spin');
+    }
     const intent = session.phase === 'encounterReady' ? 'freeSpin' : 'baseSpin';
     const committed = await service.commitSpin({
       requestId: newId('req'),
@@ -114,7 +131,6 @@ export function QuestPage({ service }: { service: GameService }): ReactNode {
       wager: session.wager,
     });
     setSession({ ...session, phase: 'presenting', pendingCommit: committed, gpBalance: committed.balanceAfter });
-    await playPlan(committed);
   }
 
   async function choose(choiceId: string): Promise<void> {
@@ -175,12 +191,7 @@ export function QuestPage({ service }: { service: GameService }): ReactNode {
       </div>
 
       <div className="banner">{banner}</div>
-      <ReelHost
-        cards={config.cards}
-        onReady={(api) => {
-          apiRef.current = api;
-        }}
-      />
+      <ReelHost cards={config.cards} onReady={onHostReady} />
 
       {session.phase === 'awaitingEncounterChoice' && session.encounter?.pendingChoice ? (
         <div className="parchment">
@@ -282,77 +293,4 @@ export function QuestPage({ service }: { service: GameService }): ReactNode {
       ) : null}
     </div>
   );
-}
-
-async function present(
-  command: PresentationCommand,
-  api: ReelApi | null,
-  setBanner: (value: string) => void,
-  originalWindow: CommittedPlay['outcome']['window'],
-  modifiers: CommittedPlay['outcome']['modifiers'],
-): Promise<void> {
-  switch (command.type) {
-    case 'spinReels':
-      audio.beep('spin');
-      for (let i = 0; i < 8; i += 1) {
-        const rolling = command.window.map((column) => [
-          column[i % 3] ?? column[0] ?? 'rogue',
-          column[(i + 1) % 3] ?? column[0] ?? 'rogue',
-          column[(i + 2) % 3] ?? column[0] ?? 'rogue',
-        ]);
-        api?.land(rolling, []);
-        await sleep(45);
-      }
-      api?.land(command.window, command.modifiers);
-      audio.beep('stop');
-      await sleep(280);
-      break;
-    case 'highlightPayline':
-      audio.beep('win');
-      api?.highlight(command.result.cells, 0xf5d76e);
-      setBanner(`Line ${command.result.paylineId} ${command.result.direction} +${command.result.award} GP`);
-      await sleep(700);
-      api?.clearHighlight();
-      break;
-    case 'showExtraAward':
-      setBanner(`${command.award.note}: +${command.award.amount} GP`);
-      await sleep(600);
-      break;
-    case 'showSpinTotal':
-      setBanner(command.amount > 0 ? `Total Spin Win ${command.amount} GP` : '');
-      await sleep(500);
-      break;
-    case 'showEncounterTrigger':
-      audio.beep('trigger');
-      setBanner(`Encounter! ${command.freeSpins} Free Spins`);
-      await sleep(900);
-      break;
-    case 'caperStep':
-      audio.beep('caper');
-      if (!command.step.skipped) {
-        api?.land(command.step.window, modifiers);
-        api?.highlight([{ reel: command.step.reelIndex, row: command.step.row }], 0xfacc15);
-        setBanner(`Caper ${command.step.reelIndex + 1}:${command.step.row + 1} +${command.step.stepAward} GP`);
-        await sleep(550);
-        api?.land(originalWindow, modifiers);
-        api?.clearHighlight();
-      } else {
-        await sleep(80);
-      }
-      break;
-    case 'showQuestComplete':
-      audio.beep('complete');
-      setBanner(`QUEST COMPLETE — ${command.found}/${command.target}`);
-      await sleep(900);
-      break;
-    case 'showEncounterTotal':
-      audio.beep('complete');
-      setBanner(`Encounter Win ${command.amount} GP`);
-      await sleep(900);
-      break;
-    default: {
-      const _never: never = command;
-      return _never;
-    }
-  }
 }

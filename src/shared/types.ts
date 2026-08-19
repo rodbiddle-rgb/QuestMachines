@@ -313,6 +313,13 @@ export interface DeviceSettings {
   developerMode: boolean;
 }
 
+/** New-device defaults. Audio stays silent until the player enables it. */
+export const DEFAULT_DEVICE_SETTINGS: DeviceSettings = {
+  music: false,
+  sounds: false,
+  developerMode: false,
+};
+
 export interface InspectView {
   session: QuestSessionView;
   lastOutcome: EngineOutcome | null;

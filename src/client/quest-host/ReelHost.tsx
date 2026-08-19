@@ -27,19 +27,23 @@ class ReelScene extends Phaser.Scene {
     this.buildGrid();
     this.api = {
       land: (window, modifiers) => {
+        this.assertLive();
         this.window = window;
         this.paint(window, modifiers);
       },
       highlight: (cells, colour) => {
+        this.assertLive();
         this.clearHighlight();
         for (const cell of cells) {
           this.cells[cell.reel]?.[cell.row]?.setStrokeStyle(4, colour);
         }
       },
       clearHighlight: () => {
+        this.assertLive();
         this.clearHighlight();
       },
       transform: (reel, row, cardId) => {
+        this.assertLive();
         const column = this.window[reel];
         if (column) {
           column[row] = cardId;
@@ -48,10 +52,20 @@ class ReelScene extends Phaser.Scene {
         this.cells[reel]?.[row]?.setStrokeStyle(4, 0xfacc15);
       },
     };
+    this.events.emit('quest-ready');
   }
 
   setCards(cards: CardDefinition[]): void {
     this.cards = cards;
+    if (this.window.length > 0) {
+      this.paint(this.window, []);
+    }
+  }
+
+  private assertLive(): void {
+    if (!this.sys?.isActive()) {
+      throw new Error('Reel scene is not active; cannot present the committed window');
+    }
   }
 
   private buildGrid(): void {
@@ -136,37 +150,48 @@ export function ReelHost({
   onReady: (api: ReelApi) => void;
 }) {
   const parentRef = useRef<HTMLDivElement>(null);
-  const gameRef = useRef<Phaser.Game | null>(null);
+  const sceneRef = useRef<ReelScene | null>(null);
+  const onReadyRef = useRef(onReady);
+  const cardsRef = useRef(cards);
+  onReadyRef.current = onReady;
+  cardsRef.current = cards;
 
   useEffect(() => {
-    if (!parentRef.current || gameRef.current) {
+    const parent = parentRef.current;
+    if (!parent) {
       return;
     }
     const scene = new ReelScene();
+    sceneRef.current = scene;
     const game = new Phaser.Game({
       type: Phaser.AUTO,
-      parent: parentRef.current,
+      parent,
       width: 680,
       height: 340,
       backgroundColor: '#1a120c',
       scene,
       scale: { mode: Phaser.Scale.FIT, autoCenter: Phaser.Scale.CENTER_BOTH },
     });
-    gameRef.current = game;
-    const boot = (): void => {
-      scene.setCards(cards);
-      if (scene.api) {
-        onReady(scene.api);
+    const notify = (): void => {
+      if (!scene.api) {
+        return;
       }
+      scene.setCards(cardsRef.current);
+      onReadyRef.current(scene.api);
     };
-    game.events.once('ready', boot);
-    const timeout = window.setTimeout(boot, 300);
+    scene.events.once('quest-ready', notify);
+    game.events.once('ready', notify);
     return () => {
-      window.clearTimeout(timeout);
+      scene.events.off('quest-ready', notify);
+      game.events.off('ready', notify);
       game.destroy(true);
-      gameRef.current = null;
+      sceneRef.current = null;
     };
-  }, [cards, onReady]);
+  }, []);
+
+  useEffect(() => {
+    sceneRef.current?.setCards(cards);
+  }, [cards]);
 
   return <div className="canvas-host" ref={parentRef} />;
 }

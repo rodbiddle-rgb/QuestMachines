@@ -15,8 +15,14 @@ export function GatePage({ service }: { service: GameService }): ReactNode {
 
   async function enter(id: string): Promise<void> {
     sessionStorage.setItem('adventurerId', id);
-    await audio.resume();
-    audio.startMusic();
+    const settings = await service.getDeviceSettings();
+    audio.configure(settings.music, settings.sounds);
+    if (settings.music || settings.sounds) {
+      await audio.resume();
+    }
+    if (settings.music) {
+      audio.startMusic();
+    }
     void navigate('/board');
   }
 
