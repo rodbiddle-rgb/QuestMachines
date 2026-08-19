@@ -152,6 +152,12 @@ describe('commit → PresentationPlan → Phaser land → acknowledge', () => {
     expect(restored.phase).toBe('presenting');
     expect(restored.pendingCommit?.commitId).toBe(committed.commitId);
 
+    const pending = restored.pendingCommit;
+    expect(pending).not.toBeNull();
+    if (!pending) {
+      throw new Error('expected a pending commit after refresh');
+    }
+
     const api = mockApi([]);
     const acknowledge = vi.fn(async (commitId: string) => {
       await service.acknowledge({
@@ -163,7 +169,7 @@ describe('commit → PresentationPlan → Phaser land → acknowledge', () => {
 
     await expect(
       runCommittedPresentation({
-        play: restored.pendingCommit!,
+        play: pending,
         getApi: () => api,
         presentCommand: async () => {
           throw new Error('Phaser land failed');

@@ -63,7 +63,7 @@ class ReelScene extends Phaser.Scene {
   }
 
   private assertLive(): void {
-    if (!this.sys?.isActive()) {
+    if (!this.sys.isActive()) {
       throw new Error('Reel scene is not active; cannot present the committed window');
     }
   }
@@ -153,8 +153,15 @@ export function ReelHost({
   const sceneRef = useRef<ReelScene | null>(null);
   const onReadyRef = useRef(onReady);
   const cardsRef = useRef(cards);
-  onReadyRef.current = onReady;
-  cardsRef.current = cards;
+
+  useEffect(() => {
+    onReadyRef.current = onReady;
+  }, [onReady]);
+
+  useEffect(() => {
+    cardsRef.current = cards;
+    sceneRef.current?.setCards(cards);
+  }, [cards]);
 
   useEffect(() => {
     const parent = parentRef.current;
@@ -188,10 +195,6 @@ export function ReelHost({
       sceneRef.current = null;
     };
   }, []);
-
-  useEffect(() => {
-    sceneRef.current?.setCards(cards);
-  }, [cards]);
 
   return <div className="canvas-host" ref={parentRef} />;
 }
