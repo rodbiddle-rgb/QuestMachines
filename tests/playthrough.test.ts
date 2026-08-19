@@ -46,6 +46,7 @@ describe('playthroughs through GameService', () => {
     ).rejects.toThrow(/Cannot free-spin/);
     const started = await service.beginEncounterPlay(adventurer.id, 'orc-attack');
     expect(started.phase).toBe('encounterReady');
+    expect(started.pendingCommit).toBeNull();
     const free = await service.commitSpin({
       requestId: newId('req'),
       adventurerId: adventurer.id,
@@ -59,6 +60,73 @@ describe('playthroughs through GameService', () => {
     await service.acknowledge({ adventurerId: adventurer.id, questId: 'orc-attack', commitId: free.commitId });
     const after = await service.enterQuest(adventurer.id, 'orc-attack');
     expect(after.phase).toBe('encounterReady');
+    const freeTwo = await service.commitSpin({
+      requestId: newId('req'),
+      adventurerId: adventurer.id,
+      questId: 'orc-attack',
+      intent: 'freeSpin',
+      wager: { paylineBlock: 5, gpPerLine: gp(1) },
+    });
+    expect(freeTwo.encounter?.remaining).toBe(13);
+    await service.acknowledge({ adventurerId: adventurer.id, questId: 'orc-attack', commitId: freeTwo.commitId });
+  });
+
+  it('adds retriggered Free Spins to Remaining without a new Begin Encounter', async () => {
+    const service = new LocalGameService({
+      persistence: new MemoryPersistence(),
+      seededSeed: 3,
+      developerMode: true,
+    });
+    const adventurer = await service.createAdventurer('Retrigger');
+    await service.setWager(adventurer.id, 'orc-attack', { paylineBlock: 1, gpPerLine: gp(1) });
+    await service.applyDeveloperCommand(adventurer.id, 'orc-attack', { type: 'forceEncounter' });
+    const spin = await service.commitSpin({
+      requestId: newId('req'),
+      adventurerId: adventurer.id,
+      questId: 'orc-attack',
+      intent: 'baseSpin',
+      wager: { paylineBlock: 1, gpPerLine: gp(1) },
+    });
+    await service.acknowledge({ adventurerId: adventurer.id, questId: 'orc-attack', commitId: spin.commitId });
+    await service.chooseEncounterOption({
+      adventurerId: adventurer.id,
+      questId: 'orc-attack',
+      choiceId: '15',
+    });
+    await service.beginEncounterPlay(adventurer.id, 'orc-attack');
+    const hiding: string[][] = [
+      ['hiding_place', 'rogue', 'rogue'],
+      ['hiding_place', 'rogue', 'rogue'],
+      ['hiding_place', 'rogue', 'rogue'],
+      ['rogue', 'rogue', 'rogue'],
+      ['rogue', 'rogue', 'rogue'],
+    ];
+    await service.applyDeveloperCommand(adventurer.id, 'orc-attack', { type: 'forceWindow', window: hiding });
+    const retrigger = await service.commitSpin({
+      requestId: newId('req'),
+      adventurerId: adventurer.id,
+      questId: 'orc-attack',
+      intent: 'freeSpin',
+      wager: { paylineBlock: 1, gpPerLine: gp(1) },
+    });
+    expect(retrigger.outcome.scatter.retriggered).toBe(true);
+    expect(retrigger.encounter?.remaining).toBe(29);
+    await service.acknowledge({
+      adventurerId: adventurer.id,
+      questId: 'orc-attack',
+      commitId: retrigger.commitId,
+    });
+    const resumed = await service.enterQuest(adventurer.id, 'orc-attack');
+    expect(resumed.phase).toBe('encounterReady');
+    const next = await service.commitSpin({
+      requestId: newId('req'),
+      adventurerId: adventurer.id,
+      questId: 'orc-attack',
+      intent: 'freeSpin',
+      wager: { paylineBlock: 1, gpPerLine: gp(1) },
+    });
+    expect(next.encounter?.remaining).toBe(28);
+    expect(typeof resumed.encounter?.moduleState['questTarget']).toBe('number');
   });
 
   it('plays GOOSE WISH Caper from a forced Golden-Egg Goose', async () => {

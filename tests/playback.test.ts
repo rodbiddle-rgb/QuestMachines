@@ -139,6 +139,41 @@ describe('commit → PresentationPlan → Phaser land → acknowledge', () => {
     expect((await service.getTreasury(adventurer.id)).gpBalance).toBe(committed.balanceAfter);
   });
 
+  it('fast-resolves remaining presentation commands then still acks once', async () => {
+    const { service, adventurer } = await setup();
+    const committed = await service.commitSpin({
+      requestId: newId('req'),
+      adventurerId: adventurer.id,
+      questId: 'orc-attack',
+      intent: 'baseSpin',
+      wager: { paylineBlock: 1, gpPerLine: gp(1) },
+    });
+    const landed: CardId[][][] = [];
+    const api = mockApi(landed);
+    const acknowledge = vi.fn(async (commitId: string) => {
+      await service.acknowledge({
+        adventurerId: adventurer.id,
+        questId: 'orc-attack',
+        commitId,
+      });
+    });
+    const controller = new AbortController();
+    controller.abort();
+    await runCommittedPresentation({
+      play: committed,
+      getApi: () => api,
+      signal: controller.signal,
+      presentCommand: async (command, host) => {
+        if (command.type === 'spinReels') {
+          host.land(command.window, command.modifiers);
+        }
+      },
+      acknowledge,
+    });
+    expect(acknowledge).toHaveBeenCalledTimes(1);
+    expect((await service.getTreasury(adventurer.id)).gpBalance).toBe(committed.balanceAfter);
+  });
+
   it('acknowledges a recovered presenting session even if Phaser land throws', async () => {
     const { service, adventurer } = await setup();
     const committed = await service.commitSpin({

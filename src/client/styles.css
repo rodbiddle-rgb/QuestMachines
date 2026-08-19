@@ -156,6 +156,47 @@ h1, h2, h3 { margin: 0 0 0.6rem; color: var(--gold); letter-spacing: 0.04em; }
   font-size: 0.8rem;
 }
 
+.hud-status {
+  text-align: right;
+}
+
+.encounter-status {
+  margin: 0.35rem 0 0;
+  font-size: 1.05rem;
+}
+
+.encounter-status p {
+  margin: 0.15rem 0;
+}
+
+.spin-result {
+  text-align: center;
+  min-height: 6.5rem;
+  padding: 0.6rem 0.9rem;
+  border-radius: 8px;
+  border: 2px dashed #7a5a32;
+}
+
+.spin-result.filled {
+  background: #2a1c12;
+  border: 2px solid var(--gold);
+}
+
+.spin-result h2 {
+  font-size: 0.95rem;
+  margin-bottom: 0.35rem;
+  color: var(--ink-dim);
+}
+
+.spin-line, .spin-total, .spin-note {
+  margin: 0.25rem 0;
+  color: var(--gold);
+}
+
+.spin-line, .spin-total {
+  font-size: 1.25rem;
+}
+
 .banner {
   text-align: center;
   font-size: 1.35rem;

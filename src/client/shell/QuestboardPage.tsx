@@ -1,13 +1,15 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
-import { Link, useNavigate } from 'react-router';
+import { Link, useLocation, useNavigate } from 'react-router';
 import type { GameService } from '../../game-service/contract.ts';
 import type { QuestSummary, TreasuryView } from '../../shared/types.ts';
 import { newId } from '../../shared/ids.ts';
+import { withDevSearch } from '../dev-mode.ts';
 import { SettingsOverlay } from './SettingsOverlay.tsx';
 import { MoneylenderOverlay } from './MoneylenderOverlay.tsx';
 
 export function QuestboardPage({ service }: { service: GameService }): ReactNode {
   const navigate = useNavigate();
+  const location = useLocation();
   const adventurerId = sessionStorage.getItem('adventurerId') ?? '';
   const [quests, setQuests] = useState<QuestSummary[]>([]);
   const [treasury, setTreasury] = useState<TreasuryView | null>(null);
@@ -48,7 +50,7 @@ export function QuestboardPage({ service }: { service: GameService }): ReactNode
               type="button"
               onClick={() => {
                 sessionStorage.removeItem('adventurerId');
-                void navigate('/');
+                void navigate(withDevSearch('/', location.search));
               }}
             >
               Leave hall
@@ -58,7 +60,7 @@ export function QuestboardPage({ service }: { service: GameService }): ReactNode
       </div>
       <div className="row" style={{ marginTop: '1rem' }}>
         {quests.map((quest) => (
-          <Link key={quest.id} to={`/quest/${quest.id}`} className="notice" style={{ textDecoration: 'none' }}>
+          <Link key={quest.id} to={withDevSearch(`/quest/${quest.id}`, location.search)} className="notice" style={{ textDecoration: 'none' }}>
             <h3>{quest.name}</h3>
             <p>{quest.shortFlavour}</p>
             <div>

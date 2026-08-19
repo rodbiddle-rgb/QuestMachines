@@ -48,6 +48,13 @@ const mini: QuestConfig = {
   },
   mathNotes: 'test',
   playerRules: [],
+  initialWindow: [
+    ['rogue', 'fighter', 'rogue'],
+    ['rogue', 'fighter', 'rogue'],
+    ['rogue', 'fighter', 'rogue'],
+    ['rogue', 'fighter', 'rogue'],
+    ['rogue', 'fighter', 'rogue'],
+  ],
 };
 
 function blank(): string[][] {

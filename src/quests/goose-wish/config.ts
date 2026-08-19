@@ -114,6 +114,13 @@ export const gooseWishConfig: QuestConfig = {
   ],
   mathNotes:
     'Provisional tuning. Paytable honours the required hierarchy but is not a final math file. Golden Egg appearance starts at 10% with a 2× additional line award.',
+  initialWindow: [
+    ['wizard', 'rogue', 'fighter'],
+    ['goose', 'cleric', 'ring'],
+    ['wish', 'fighter', 'tower'],
+    ['feather', 'rogue', 'cleric'],
+    ['apprentice', 'goose', 'wizard'],
+  ],
   encounterIntro: {
     title: 'Encounter',
     body: 'Wishes scatter and Free Spins begin only after you press Begin Encounter. A Golden Egg on Goose may enhance a left-to-right five-Card line. During Free Spins, a Golden-Egg Goose can start the Caper.',

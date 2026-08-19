@@ -113,6 +113,13 @@ export const orcAttackConfig: QuestConfig = {
     '30': 100,
     '50': 500,
   },
+  initialWindow: [
+    ['wizard', 'rogue', 'fighter'],
+    ['survivor', 'fighter', 'grunt'],
+    ['cleric', 'hiding_place', 'rogue'],
+    ['wizard', 'plunder', 'fighter'],
+    ['warchief', 'rogue', 'healing_potion'],
+  ],
   encounterIntro: {
     title: 'Encounter',
     body: 'Hiding Places have opened. Choose one Survivor Quest, then press Begin Encounter before any Free Spin is played.',
