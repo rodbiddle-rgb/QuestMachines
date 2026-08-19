@@ -1,0 +1,83 @@
+import { describe, expect, it } from 'vitest';
+import { gp } from '../src/shared/gp.ts';
+import { newId } from '../src/shared/ids.ts';
+import { LocalGameService } from '../src/game-service/local/service.ts';
+import { MemoryPersistence } from '../src/game-service/persistence.ts';
+
+describe('playthroughs through GameService', () => {
+  it('plays ORC ATTACK Encounter choice and Free Spin', async () => {
+    const service = new LocalGameService({
+      persistence: new MemoryPersistence(),
+      seededSeed: 3,
+      developerMode: true,
+    });
+    const adventurer = await service.createAdventurer('OrcTester');
+    await service.setWager(adventurer.id, 'orc-attack', { paylineBlock: 5, gpPerLine: gp(1) });
+    await service.applyDeveloperCommand(adventurer.id, 'orc-attack', { type: 'forceEncounter' });
+    const spin = await service.commitSpin({
+      requestId: newId('req'),
+      adventurerId: adventurer.id,
+      questId: 'orc-attack',
+      intent: 'baseSpin',
+      wager: { paylineBlock: 5, gpPerLine: gp(1) },
+    });
+    expect(spin.outcome.encounterTriggered).toBe(true);
+    await service.acknowledge({ adventurerId: adventurer.id, questId: 'orc-attack', commitId: spin.commitId });
+    const choosing = await service.enterQuest(adventurer.id, 'orc-attack');
+    expect(choosing.phase).toBe('awaitingEncounterChoice');
+    const ready = await service.chooseEncounterOption({
+      adventurerId: adventurer.id,
+      questId: 'orc-attack',
+      choiceId: '15',
+    });
+    expect(ready.phase).toBe('encounterReady');
+    expect(ready.encounter?.remaining).toBe(15);
+    const free = await service.commitSpin({
+      requestId: newId('req'),
+      adventurerId: adventurer.id,
+      questId: 'orc-attack',
+      intent: 'freeSpin',
+      wager: { paylineBlock: 5, gpPerLine: gp(1) },
+    });
+    expect(free.intent).toBe('freeSpin');
+    expect(free.totalWager).toBe(0);
+    expect(free.encounter?.remaining).toBe(14);
+    await service.acknowledge({ adventurerId: adventurer.id, questId: 'orc-attack', commitId: free.commitId });
+    const after = await service.enterQuest(adventurer.id, 'orc-attack');
+    expect(after.phase).toBe('encounterReady');
+  });
+
+  it('plays GOOSE WISH Caper from a forced Golden-Egg Goose', async () => {
+    const service = new LocalGameService({
+      persistence: new MemoryPersistence(),
+      seededSeed: 8,
+      developerMode: true,
+    });
+    const adventurer = await service.createAdventurer('GooseTester');
+    await service.setWager(adventurer.id, 'goose-wish', { paylineBlock: 10, gpPerLine: gp(1) });
+    await service.applyDeveloperCommand(adventurer.id, 'goose-wish', { type: 'forceEncounter' });
+    const trigger = await service.commitSpin({
+      requestId: newId('req'),
+      adventurerId: adventurer.id,
+      questId: 'goose-wish',
+      intent: 'baseSpin',
+      wager: { paylineBlock: 10, gpPerLine: gp(1) },
+    });
+    await service.acknowledge({ adventurerId: adventurer.id, questId: 'goose-wish', commitId: trigger.commitId });
+    const ready = await service.enterQuest(adventurer.id, 'goose-wish');
+    expect(ready.phase).toBe('encounterReady');
+    await service.applyDeveloperCommand(adventurer.id, 'goose-wish', { type: 'forceGoldenEggGoose' });
+    const free = await service.commitSpin({
+      requestId: newId('req'),
+      adventurerId: adventurer.id,
+      questId: 'goose-wish',
+      intent: 'freeSpin',
+      wager: { paylineBlock: 10, gpPerLine: gp(1) },
+    });
+    expect(free.outcome.caperSteps).toHaveLength(15);
+    expect(free.outcome.caperSteps.some((step) => !step.skipped)).toBe(true);
+    expect(free.outcome.extraAwards.every((award) => award.kind !== 'golden_egg' || free.outcome.evaluationMode !== 'caperTemporary')).toBe(
+      true,
+    );
+  });
+});
