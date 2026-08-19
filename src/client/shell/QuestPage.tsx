@@ -5,7 +5,7 @@ import { newId } from '../../shared/ids.ts';
 import type { CommittedPlay, PublicQuestConfig, QuestSessionView } from '../../shared/types.ts';
 import { formatGp, gp } from '../../shared/gp.ts';
 import { audio } from '../audio.ts';
-import { developerModeFromSearch } from '../dev-mode.ts';
+import { developerModeFromSearch, withDevSearch } from '../dev-mode.ts';
 import { ReelHost, type ReelApi } from '../quest-host/ReelHost.tsx';
 import { shouldAutoCommitFreeSpin } from '../quest-host/encounter-autoplay.ts';
 import { entryWindow } from '../quest-host/entry-window.ts';
@@ -300,7 +300,7 @@ export function QuestPage({ service }: { service: GameService }): ReactNode {
     }
     abortPresentation();
     await service.leaveQuest(adventurerId, questId);
-    void navigate('/board');
+    void navigate(withDevSearch('/board', location.search));
   }
 
   if (!session || !config || !questId) {

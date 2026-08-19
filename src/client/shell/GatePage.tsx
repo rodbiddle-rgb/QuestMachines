@@ -1,11 +1,13 @@
 import { useEffect, useState, type ReactNode, type SyntheticEvent } from 'react';
-import { useNavigate } from 'react-router';
+import { useLocation, useNavigate } from 'react-router';
 import type { GameService } from '../../game-service/contract.ts';
 import type { AdventurerSummary } from '../../shared/types.ts';
 import { audio } from '../audio.ts';
+import { withDevSearch } from '../dev-mode.ts';
 
 export function GatePage({ service }: { service: GameService }): ReactNode {
   const navigate = useNavigate();
+  const location = useLocation();
   const [name, setName] = useState('');
   const [adventurers, setAdventurers] = useState<AdventurerSummary[]>([]);
 
@@ -23,7 +25,7 @@ export function GatePage({ service }: { service: GameService }): ReactNode {
     if (settings.music) {
       audio.startMusic();
     }
-    void navigate('/board');
+    void navigate(withDevSearch('/board', location.search));
   }
 
   async function onSubmit(event: SyntheticEvent<HTMLFormElement>): Promise<void> {

@@ -6,6 +6,7 @@ import { GatePage } from './shell/GatePage.tsx';
 import { QuestboardPage } from './shell/QuestboardPage.tsx';
 import { QuestPage } from './shell/QuestPage.tsx';
 import { audio } from './audio.ts';
+import { withDevSearch } from './dev-mode.ts';
 
 export function App(): ReactNode {
   const [service, setService] = useState<GameService | null>(null);
@@ -65,7 +66,7 @@ function RequireAdventurer({ children }: { children: ReactNode }): ReactNode {
   const location = useLocation();
   const id = sessionStorage.getItem('adventurerId');
   if (!id) {
-    return <Navigate to="/" replace state={{ from: location.pathname }} />;
+    return <Navigate to={withDevSearch('/', location.search)} replace state={{ from: location.pathname }} />;
   }
   return children;
 }
